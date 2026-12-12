@@ -1128,6 +1128,14 @@ async function copyToClipboard(text: string, type: 'cfg' | 'docker' | 'setpos' |
                 <code class="text-slate-200 font-mono">Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg/</code> folder. CS2 will automatically stream active map, round phase, held grenade, and spectator/practice coordinates to the platform.
               </p>
               <div class="flex flex-wrap items-center gap-2">
+                <a
+                  href="/api/cs2/sync-kit/setup.bat"
+                  target="_blank"
+                  class="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Download class="w-3.5 h-3.5" />
+                  <span>1-Click CS2 Auto-Setup (.bat)</span>
+                </a>
                 <button
                   @click="handleDownloadGsiCfg"
                   class="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer"

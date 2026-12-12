@@ -1530,23 +1530,23 @@ app.delete('/api/tactics/server/:id', requireAuth, (req, res) => {
 // CS2 RADAR WORLD-TO-MAP COORDINATES CONVERTER
 // ==========================================
 const CS2_RADAR_CONFIGS = {
-  mirage: { pos_x: -3230, pos_y: 1713, scale: 5.00 },
-  dust2: { pos_x: -2476, pos_y: 3239, scale: 4.40 },
-  inferno: { pos_x: -2087, pos_y: 3870, scale: 4.90 },
-  nuke: { pos_x: -3453, pos_y: 2887, scale: 7.00 },
-  anubis: { pos_x: -2796, pos_y: 3328, scale: 5.22 },
-  ancient: { pos_x: -2953, pos_y: 2164, scale: 5.00 },
-  vertigo: { pos_x: -3168, pos_y: 1762, scale: 4.00 },
-  overpass: { pos_x: -4831, pos_y: 1781, scale: 5.20 },
-  train: { pos_x: -2477, pos_y: 2392, scale: 4.70 },
-  cobblestone: { pos_x: -3840, pos_y: 3072, scale: 6.00 },
-  cbble: { pos_x: -3840, pos_y: 3072, scale: 6.00 },
-  office: { pos_x: -1838, pos_y: 1858, scale: 4.10 },
-  italy: { pos_x: -2647, pos_y: 2592, scale: 4.60 },
-  cache: { pos_x: -2000, pos_y: 3250, scale: 5.50 },
-  boulder: { pos_x: -3000, pos_y: 3000, scale: 5.00 },
-  fachwerk: { pos_x: -2500, pos_y: 2500, scale: 5.00 },
-  shelter: { pos_x: -3000, pos_y: 3000, scale: 5.00 }
+  mirage: { pos_x: -3230, pos_y: 1713, scale: 5.00, defaultZ: -160 },
+  dust2: { pos_x: -2476, pos_y: 3239, scale: 4.40, defaultZ: 0 },
+  inferno: { pos_x: -2087, pos_y: 3870, scale: 4.90, defaultZ: 128 },
+  nuke: { pos_x: -3453, pos_y: 2887, scale: 7.00, zSplitThreshold: -495, defaultZ: -380 },
+  anubis: { pos_x: -2796, pos_y: 3328, scale: 5.22, defaultZ: 50 },
+  ancient: { pos_x: -2953, pos_y: 2164, scale: 5.00, defaultZ: 100 },
+  vertigo: { pos_x: -3168, pos_y: 1762, scale: 4.00, zSplitThreshold: 11700, defaultZ: 11760 },
+  overpass: { pos_x: -4831, pos_y: 1781, scale: 5.20, defaultZ: 250 },
+  train: { pos_x: -2477, pos_y: 2392, scale: 4.70, defaultZ: 0 },
+  cobblestone: { pos_x: -3840, pos_y: 3072, scale: 6.00, defaultZ: 0 },
+  cbble: { pos_x: -3840, pos_y: 3072, scale: 6.00, defaultZ: 0 },
+  office: { pos_x: -1838, pos_y: 1858, scale: 4.10, defaultZ: 0 },
+  italy: { pos_x: -2647, pos_y: 2592, scale: 4.60, defaultZ: 0 },
+  cache: { pos_x: -2000, pos_y: 3250, scale: 5.50, defaultZ: 0 },
+  boulder: { pos_x: -3000, pos_y: 3000, scale: 5.00, defaultZ: 0 },
+  fachwerk: { pos_x: -2500, pos_y: 2500, scale: 5.00, defaultZ: 0 },
+  shelter: { pos_x: -3000, pos_y: 3000, scale: 5.00, defaultZ: 0 }
 }
 
 function normalizeServerMapKey(mapName) {
@@ -1554,6 +1554,15 @@ function normalizeServerMapKey(mapName) {
   if (clean === 'dust_2' || clean === 'dust ii' || clean === 'd2') return 'dust2'
   if (clean === 'cbble' || clean === 'cobble' || clean === 'cobblestone') return 'cobblestone'
   return clean
+}
+
+function resolveServerRadarFloor(mapName, worldZ) {
+  const mapKey = normalizeServerMapKey(mapName)
+  const cfg = CS2_RADAR_CONFIGS[mapKey]
+  if (cfg && cfg.zSplitThreshold !== undefined && typeof worldZ === 'number' && !Number.isNaN(worldZ)) {
+    return worldZ < cfg.zSplitThreshold ? 'lower' : 'upper'
+  }
+  return undefined
 }
 
 function worldToRadarCoords(mapName, worldX, worldY) {
@@ -1569,6 +1578,63 @@ function worldToRadarCoords(mapName, worldX, worldY) {
     x: Number(x.toFixed(2)),
     y: Number(y.toFixed(2))
   }
+}
+
+function estimateServerLandingCoords(worldPos, throwType = 'standing') {
+  const yawRad = ((worldPos.yaw || 0) * Math.PI) / 180
+  const elevationDeg = Math.max(-45, Math.min(85, -(worldPos.pitch || 0)))
+  const elevRad = (elevationDeg * Math.PI) / 180
+  let baseRange = 1350
+  if (throwType === 'jumpthrow') baseRange = 1950
+  else if (throwType === 'w_jumpthrow') baseRange = 2300
+  else if (throwType === 'runthrow' || throwType === 'run_jumpthrow') baseRange = 1850
+  else if (throwType === 'walkthrow') baseRange = 1550
+  else if (throwType === 'crouchthrow' || throwType === 'crouch') baseRange = 950
+  else if (throwType === 'rightclick') baseRange = 420
+  else if (throwType === 'middleclick' || throwType === 'left_right_click') baseRange = 850
+  const pitchFactor = Math.max(0.3, Math.cos(elevRad * 0.7) + Math.sin(elevRad) * 0.45)
+  const dist = baseRange * pitchFactor
+  return {
+    x: Number((worldPos.x + Math.cos(yawRad) * dist).toFixed(2)),
+    y: Number((worldPos.y + Math.sin(yawRad) * dist).toFixed(2)),
+    z: Number((worldPos.z || 0).toFixed(2))
+  }
+}
+
+function getPublicOrigin(req) {
+  if (PUBLIC_DOMAIN) {
+    return (PUBLIC_DOMAIN.startsWith('http') ? PUBLIC_DOMAIN : `https://${PUBLIC_DOMAIN}`).replace(/\/+$/, '')
+  }
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim()
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`).split(',')[0].trim()
+  return `${proto}://${host}`.replace(/\/+$/, '')
+}
+
+function saveBase64MediaToDisk(payload, fallbackPrefix = 'capture') {
+  if (!payload || typeof payload !== 'string') return null
+  if (payload.startsWith('http://') || payload.startsWith('https://') || payload.startsWith('/uploads/')) {
+    return payload
+  }
+  let mime = 'image/jpeg'
+  let base64Data = payload
+  const matches = payload.match(/^data:([A-Za-z0-9-+\/;=]+);base64,(.+)$/)
+  if (matches && matches.length === 3) {
+    mime = matches[1].toLowerCase()
+    base64Data = matches[2]
+  }
+  let ext = 'jpg'
+  let prefix = fallbackPrefix
+  if (mime.includes('video/mp4')) { ext = 'mp4'; prefix = 'video' }
+  else if (mime.includes('video/webm')) { ext = 'webm'; prefix = 'video' }
+  else if (mime.includes('video/quicktime')) { ext = 'mov'; prefix = 'video' }
+  else if (mime.includes('png')) { ext = 'png' }
+  else if (mime.includes('webp')) { ext = 'webp' }
+  else if (mime.includes('gif')) { ext = 'gif' }
+
+  const uniqueName = `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`
+  const filePath = path.join(UPLOADS_DIR, uniqueName)
+  fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'))
+  return `/uploads/${uniqueName}`
 }
 
 // Source RCON Packet Builder & Executor
@@ -1781,16 +1847,15 @@ app.post('/api/cs2/auto-capture', async (req, res) => {
     }
 
     const radarCoords = worldToRadarCoords(detectedMap, worldX, worldY)
-    const setposCmd = `setpos ${worldX.toFixed(2)} ${worldY.toFixed(2)} ${worldZ.toFixed(2)}`
+    const radarFloor = resolveServerRadarFloor(detectedMap, worldZ)
+    const setposCmd = `setpos_exact ${worldX.toFixed(2)} ${worldY.toFixed(2)} ${worldZ.toFixed(2)}`
     const setangCmd = `setang ${pitch.toFixed(2)} ${yaw.toFixed(2)} ${roll.toFixed(2)}`
     const fullConsoleCmd = `${setposCmd}; ${setangCmd}`
 
-    // Calculate estimated landing spot based on forward pitch/yaw
-    const radYaw = (yaw * Math.PI) / 180
-    const forwardDistance = Math.min(Math.max((90 - Math.abs(pitch)) * 18, 150), 900)
-    const targetWorldX = worldX + Math.cos(radYaw) * forwardDistance
-    const targetWorldY = worldY + Math.sin(radYaw) * forwardDistance
-    const landingRadarCoords = worldToRadarCoords(detectedMap, targetWorldX, targetWorldY)
+    // Calculate accurate ballistic landing spot based on forward pitch/yaw & throw type
+    const inferredThrowType = pitch < -20 ? 'jumpthrow' : 'standing'
+    const landingWorld = estimateServerLandingCoords({ x: worldX, y: worldY, z: worldZ, pitch, yaw }, inferredThrowType)
+    const landingRadarCoords = worldToRadarCoords(detectedMap, landingWorld.x, landingWorld.y)
 
     const mapCapitalized = detectedMap.charAt(0).toUpperCase() + detectedMap.slice(1)
     const autoTitle = title || `${mapCapitalized} Tactical Grenade (${radarCoords.x}%, ${radarCoords.y}%)`
@@ -1799,12 +1864,14 @@ app.post('/api/cs2/auto-capture', async (req, res) => {
       id: `cs2-live-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
       title: autoTitle,
       mapId: detectedMap,
+      radarFloor,
       grenadeType: 'smoke',
       side: 't',
-      throwType: pitch < -20 ? 'jumpthrow' : 'standing',
+      throwType: inferredThrowType,
       tickrate: 'cs2_subtick',
       originCoords: radarCoords,
       landingCoords: landingRadarCoords,
+      landingWorldCoords: landingWorld,
       startLocation: 'In-Game Position',
       endLocation: 'Target Area',
       site: 'General',
@@ -2060,6 +2127,8 @@ app.post('/api/cs2/gsi', (req, res) => {
 
     let worldPos = null
     let radarPos = null
+    let radarFloor = undefined
+    let consoleCommand = ''
     let yaw = 0
     let pitch = 0
 
@@ -2077,6 +2146,8 @@ app.post('/api/cs2/gsi', (req, res) => {
         }
         worldPos = { x: parts[0], y: parts[1], z: parts[2], pitch, yaw, roll: 0 }
         radarPos = worldToRadarCoords(cleanMapId, parts[0], parts[1])
+        radarFloor = resolveServerRadarFloor(cleanMapId, parts[2])
+        consoleCommand = `setpos_exact ${parts[0].toFixed(2)} ${parts[1].toFixed(2)} ${parts[2].toFixed(2)}; setang ${pitch.toFixed(2)} ${yaw.toFixed(2)} 0.00`
       }
     }
 
@@ -2097,29 +2168,38 @@ app.post('/api/cs2/gsi', (req, res) => {
 
     lastGsiTelemetry = {
       connected: true,
-      source: 'gsi',
+      source: 'GSI',
       mapId: cleanMapId,
+      mapName: rawMapName,
       rawMapName,
       roundPhase: payload.round?.phase || payload.map?.phase || 'live',
       playerName: payload.player?.name || 'Local Player',
-      team: payload.player?.team === 'CT' ? 'ct' : payload.player?.team === 'T' ? 't' : '',
+      team: payload.player?.team === 'CT' ? 'CT' : payload.player?.team === 'T' ? 'T' : 'SPEC',
       health: payload.player?.state?.health ?? 100,
       armor: payload.player?.state?.armor ?? 100,
       activeWeapon,
+      activeGrenadeType: heldGrenade,
       heldGrenade,
       worldPos,
+      radarCoords: radarPos,
       radarPos,
+      radarFloor,
+      consoleCommand,
       updatedAt: Date.now()
     }
 
-    io.emit('cs2:gsi-update', payload)
-    if (radarPos) {
+    io.emit('cs2:gsi-update', lastGsiTelemetry)
+    if (radarPos && worldPos) {
       io.emit('cs2:live-pos', {
-        x: radarPos.x,
-        y: radarPos.y,
-        yaw,
         mapId: cleanMapId,
-        worldPos
+        mapName: rawMapName,
+        rawMapName,
+        worldPos,
+        radarCoords: radarPos,
+        radarFloor,
+        yaw,
+        pitch,
+        source: 'GSI'
       })
     }
 
@@ -2134,6 +2214,515 @@ app.get('/api/cs2/gsi-status', (req, res) => {
     active: !!lastGsiTelemetry && (Date.now() - lastGsiTelemetry.updatedAt < 30000),
     telemetry: lastGsiTelemetry
   })
+})
+
+// ==========================================
+// SEAMLESS 1-BUTTON IN-GAME LINEUP CAPTURE & SYNC KIT APIs
+// ==========================================
+let activeCaptureDraft = null
+
+function createEmptyCaptureDraft(mapId = 'mirage') {
+  return {
+    id: `draft-${Date.now()}`,
+    mapId: normalizeServerMapKey(mapId),
+    radarFloor: undefined,
+    grenadeType: 'smoke',
+    side: 't',
+    throwType: 'jumpthrow',
+    movementType: 'stationary',
+    clickType: 'left',
+    keysPressed: ['SPACE'],
+    movementDetails: '',
+    standingScreenshot: '',
+    aimScreenshot: '',
+    keysScreenshot: '',
+    landingScreenshot: '',
+    videoUrl: '',
+    originCoords: null,
+    landingCoords: null,
+    cs2Pos: null,
+    landingWorldCoords: null,
+    consoleCommand: '',
+    stepIndex: 0,
+    updatedAt: Date.now()
+  }
+}
+
+function parseConsolePosOnServer(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null
+  const posMatch = rawText.match(/setpos(?:_exact)?\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/i)
+  if (!posMatch) return null
+  const angMatch = rawText.match(/setang(?:_exact)?\s+([-\d.]+)\s+([-\d.]+)(?:\s+([-\d.]+))?/i)
+  return {
+    x: parseFloat(posMatch[1]),
+    y: parseFloat(posMatch[2]),
+    z: parseFloat(posMatch[3]),
+    pitch: angMatch ? parseFloat(angMatch[1]) : 0,
+    yaw: angMatch ? parseFloat(angMatch[2]) : 0,
+    roll: angMatch && angMatch[3] ? parseFloat(angMatch[3]) : 0
+  }
+}
+
+app.get('/api/cs2/capture-draft', (req, res) => {
+  res.json({ draft: activeCaptureDraft, telemetry: lastGsiTelemetry })
+})
+
+app.post('/api/cs2/capture-draft/reset', (req, res) => {
+  activeCaptureDraft = null
+  io.emit('cs2:capture-step', { step: 'reset', draft: null, timestamp: Date.now() })
+  res.json({ success: true })
+})
+
+app.post('/api/cs2/capture-step', (req, res) => {
+  try {
+    const body = req.body || {}
+    const hasRecentGsi = lastGsiTelemetry && (Date.now() - lastGsiTelemetry.updatedAt < 45000)
+    const gsi = hasRecentGsi ? lastGsiTelemetry : null
+
+    const resolvedMap = normalizeServerMapKey(body.mapId || gsi?.mapId || activeCaptureDraft?.mapId || 'mirage')
+    if (!activeCaptureDraft || body.reset) {
+      activeCaptureDraft = createEmptyCaptureDraft(resolvedMap)
+    }
+    activeCaptureDraft.mapId = resolvedMap
+
+    // Auto-detect grenade & side from live GSI if available
+    if (body.grenadeType) activeCaptureDraft.grenadeType = body.grenadeType
+    else if (gsi?.heldGrenade) activeCaptureDraft.grenadeType = gsi.heldGrenade
+
+    if (body.side) activeCaptureDraft.side = body.side
+    else if (gsi?.team === 'CT') activeCaptureDraft.side = 'ct'
+    else if (gsi?.team === 'T') activeCaptureDraft.side = 't'
+
+    // Resolve step (supports 'next' single-button sequential capture)
+    let step = String(body.step || 'next').toLowerCase()
+    if (step === 'next') {
+      if (!activeCaptureDraft.standingScreenshot) step = 'standing'
+      else if (!activeCaptureDraft.aimScreenshot) step = 'aim'
+      else if (!activeCaptureDraft.landingScreenshot) step = 'landing'
+      else step = 'save'
+    }
+
+    // Parse world position from explicit payload, clipboard consolePos, or live GSI
+    const parsedConsole = parseConsolePosOnServer(body.consolePos || '')
+    const worldPos = body.worldPos || parsedConsole || gsi?.worldPos || null
+    const radarCoords = worldPos
+      ? worldToRadarCoords(resolvedMap, worldPos.x, worldPos.y)
+      : (body.radarCoords || gsi?.radarCoords || null)
+    const radarFloor = worldPos
+      ? resolveServerRadarFloor(resolvedMap, worldPos.z)
+      : (body.radarFloor || gsi?.radarFloor)
+
+    let uploadedImageUrl = null
+    if (body.image) {
+      uploadedImageUrl = saveBase64MediaToDisk(body.image, `cs2_${step}`)
+    }
+    let uploadedVideoUrl = null
+    if (body.video) {
+      uploadedVideoUrl = saveBase64MediaToDisk(body.video, 'cs2_clip')
+      if (uploadedVideoUrl) activeCaptureDraft.videoUrl = uploadedVideoUrl
+    }
+
+    if (step === 'standing') {
+      if (uploadedImageUrl) activeCaptureDraft.standingScreenshot = uploadedImageUrl
+      if (worldPos) {
+        activeCaptureDraft.cs2Pos = { ...worldPos }
+        activeCaptureDraft.originCoords = radarCoords
+        activeCaptureDraft.radarFloor = radarFloor
+        activeCaptureDraft.consoleCommand = `setpos_exact ${worldPos.x.toFixed(2)} ${worldPos.y.toFixed(2)} ${worldPos.z.toFixed(2)}; setang ${(worldPos.pitch || 0).toFixed(2)} ${(worldPos.yaw || 0).toFixed(2)} 0.00`
+      }
+      activeCaptureDraft.stepIndex = 1
+    } else if (step === 'aim') {
+      if (uploadedImageUrl) activeCaptureDraft.aimScreenshot = uploadedImageUrl
+      if (worldPos) {
+        const mergedPos = activeCaptureDraft.cs2Pos
+          ? { ...activeCaptureDraft.cs2Pos, pitch: worldPos.pitch, yaw: worldPos.yaw, roll: worldPos.roll || 0 }
+          : { ...worldPos }
+        activeCaptureDraft.cs2Pos = mergedPos
+        if (!activeCaptureDraft.originCoords) activeCaptureDraft.originCoords = radarCoords
+        activeCaptureDraft.radarFloor = radarFloor || activeCaptureDraft.radarFloor
+        activeCaptureDraft.consoleCommand = `setpos_exact ${mergedPos.x.toFixed(2)} ${mergedPos.y.toFixed(2)} ${mergedPos.z.toFixed(2)}; setang ${(mergedPos.pitch || 0).toFixed(2)} ${(mergedPos.yaw || 0).toFixed(2)} 0.00`
+        if (!activeCaptureDraft.landingCoords) {
+          const est = estimateServerLandingCoords(mergedPos, activeCaptureDraft.throwType)
+          activeCaptureDraft.landingWorldCoords = est
+          activeCaptureDraft.landingCoords = worldToRadarCoords(resolvedMap, est.x, est.y)
+        }
+      }
+      activeCaptureDraft.stepIndex = 2
+    } else if (step === 'keys') {
+      if (Array.isArray(body.keys)) activeCaptureDraft.keysPressed = body.keys
+      if (body.clickType) activeCaptureDraft.clickType = body.clickType
+      if (body.throwType) activeCaptureDraft.throwType = body.throwType
+      if (body.movementType) activeCaptureDraft.movementType = body.movementType
+      if (body.movementDetails !== undefined) activeCaptureDraft.movementDetails = body.movementDetails
+      if (uploadedImageUrl) activeCaptureDraft.keysScreenshot = uploadedImageUrl
+    } else if (step === 'landing') {
+      if (uploadedImageUrl) activeCaptureDraft.landingScreenshot = uploadedImageUrl
+      if (worldPos) {
+        // If player moved / noclipped to landing spot (>120 units from origin), lock exact landing coords!
+        const origin = activeCaptureDraft.cs2Pos
+        const movedDist = origin ? Math.hypot(worldPos.x - origin.x, worldPos.y - origin.y) : 999
+        if (movedDist > 120) {
+          activeCaptureDraft.landingWorldCoords = { x: worldPos.x, y: worldPos.y, z: worldPos.z }
+          activeCaptureDraft.landingCoords = radarCoords
+        } else if (origin && !activeCaptureDraft.landingCoords) {
+          const est = estimateServerLandingCoords(origin, activeCaptureDraft.throwType)
+          activeCaptureDraft.landingWorldCoords = est
+          activeCaptureDraft.landingCoords = worldToRadarCoords(resolvedMap, est.x, est.y)
+        }
+      }
+      activeCaptureDraft.stepIndex = 3
+    } else if (step === 'save') {
+      const originCoords = activeCaptureDraft.originCoords || radarCoords || { x: 50, y: 50 }
+      let landingCoords = activeCaptureDraft.landingCoords
+      if (!landingCoords && activeCaptureDraft.cs2Pos) {
+        const est = estimateServerLandingCoords(activeCaptureDraft.cs2Pos, activeCaptureDraft.throwType)
+        activeCaptureDraft.landingWorldCoords = est
+        landingCoords = worldToRadarCoords(resolvedMap, est.x, est.y)
+      }
+      if (!landingCoords) landingCoords = { x: Math.min(92, originCoords.x + 8), y: Math.max(8, originCoords.y - 8) }
+
+      const mapCap = resolvedMap.charAt(0).toUpperCase() + resolvedMap.slice(1)
+      const nadeCap = activeCaptureDraft.grenadeType.charAt(0).toUpperCase() + activeCaptureDraft.grenadeType.slice(1)
+      const actor = getLineupActor(req)
+      const newLineup = {
+        id: `cs2-cap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: body.title || `${mapCap} ${nadeCap} Lineup (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`,
+        mapId: resolvedMap,
+        radarFloor: activeCaptureDraft.radarFloor,
+        grenadeType: activeCaptureDraft.grenadeType,
+        side: activeCaptureDraft.side,
+        throwType: activeCaptureDraft.throwType,
+        movementType: activeCaptureDraft.movementType,
+        movementDetails: activeCaptureDraft.movementDetails || undefined,
+        clickType: activeCaptureDraft.clickType,
+        keysPressed: activeCaptureDraft.keysPressed,
+        tickrate: 'cs2_subtick',
+        originCoords,
+        landingCoords,
+        cs2Pos: activeCaptureDraft.cs2Pos || undefined,
+        landingWorldCoords: activeCaptureDraft.landingWorldCoords || undefined,
+        consoleCommand: activeCaptureDraft.consoleCommand || undefined,
+        startLocation: body.startLocation || 'Standing Spot',
+        endLocation: body.endLocation || 'Landing Spot',
+        site: body.site || 'General',
+        standingScreenshot: activeCaptureDraft.standingScreenshot || undefined,
+        aimScreenshot: activeCaptureDraft.aimScreenshot || undefined,
+        keysScreenshot: activeCaptureDraft.keysScreenshot || undefined,
+        landingScreenshot: activeCaptureDraft.landingScreenshot || undefined,
+        videoUrl: activeCaptureDraft.videoUrl || undefined,
+        imageUrl: activeCaptureDraft.aimScreenshot || activeCaptureDraft.standingScreenshot || activeCaptureDraft.landingScreenshot || undefined,
+        instructions: [
+          'Stand at the captured Standing Spot (or use the 1-click setpos_exact command).',
+          'Align your crosshair using the Aim Lineup screenshot.',
+          `Press ${(activeCaptureDraft.keysPressed || []).join(' + ') || 'Throw'} (${activeCaptureDraft.clickType || 'left'} click) to land on target.`
+        ],
+        difficulty: 'easy',
+        tags: [resolvedMap, 'in-game-capture', 'cs2'],
+        userId: actor.id,
+        author: actor.username,
+        authorName: actor.username,
+        isCustom: true,
+        isPersonalBook: true,
+        isTeamShared: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      }
+
+      db = loadDB()
+      if (!Array.isArray(db.lineups)) db.lineups = []
+      db.lineups.unshift(newLineup)
+      saveDB(db)
+
+      activeCaptureDraft = null
+      io.emit('lineup:created', newLineup)
+      io.emit('cs2:lineup-captured', newLineup)
+      io.emit('cs2:capture-step', { step: 'saved', lineup: newLineup, timestamp: Date.now() })
+      return res.json({ success: true, step: 'saved', lineup: newLineup })
+    }
+
+    activeCaptureDraft.updatedAt = Date.now()
+    const eventPayload = {
+      step,
+      imageUrl: uploadedImageUrl,
+      videoUrl: uploadedVideoUrl,
+      worldPos,
+      radarCoords,
+      radarFloor,
+      mapId: resolvedMap,
+      grenadeType: activeCaptureDraft.grenadeType,
+      draft: activeCaptureDraft,
+      timestamp: Date.now()
+    }
+    io.emit('cs2:capture-step', eventPayload)
+    res.json({ success: true, ...eventPayload })
+  } catch (err) {
+    console.error('[CS2 Capture Step] Error:', err)
+    res.status(500).json({ success: false, error: err.message || 'Capture step failed' })
+  }
+})
+
+// 1-Click CS2 GSI Config Download (Pre-configured with exact Website URL)
+app.get('/api/cs2/sync-kit/gsi.cfg', (req, res) => {
+  const origin = getPublicOrigin(req)
+  const content = `"CS2Nades Live Telemetry v2.0"
+{
+  "uri" "${origin}/api/cs2/gsi"
+  "timeout" "5.0"
+  "buffer"  "0.05"
+  "throttle" "0.1"
+  "heartbeat" "15.0"
+  "data"
+  {
+    "provider"            "1"
+    "map"                 "1"
+    "round"               "1"
+    "player_id"           "1"
+    "player_state"        "1"
+    "player_weapons"      "1"
+    "player_match_stats"  "1"
+    "player_position"     "1"
+  }
+}
+`
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="gamestate_integration_cs2nades.cfg"')
+  res.send(content)
+})
+
+// 1-Click VAC-Safe Windows In-Game Hotkey Capture Bridge (.ps1)
+app.get('/api/cs2/sync-kit/bridge.ps1', (req, res) => {
+  const origin = getPublicOrigin(req)
+  const ps1 = `# =====================================================================
+# Protutech CS2Nades - In-Game 1-Button Lineup Capture Bridge (VAC-Safe)
+# Server: ${origin}
+# Uses standard Windows Screen Capture + Global Hotkeys (Never touches CS2 memory)
+# Hotkeys while standing in CS2:
+#   F8  -> Capture Standing Spot (+ live CS2 GSI / clipboard getpos coords)
+#   F9  -> Capture Aim Lineup Crosshair Spot (+ live pitch/yaw)
+#   F10 -> Capture Final Landing Spot (+ landing coords)
+#   F7  -> Start / Stop Built-In Browser Recording
+#   F11 -> Save & Auto-Sync Lineup to Website
+# =====================================================================
+
+$ServerUrl = "${origin}"
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class KeyStateHelper {
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+}
+"@
+
+function Capture-ScreenBase64 {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+    $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+    $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $ms = New-Object System.IO.MemoryStream
+    $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+    $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+    $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, 88L)
+    $bmp.Save($ms, $enc, $ep)
+    $gfx.Dispose()
+    $bmp.Dispose()
+    $b64 = [Convert]::ToBase64String($ms.ToArray())
+    $ms.Dispose()
+    return "data:image/jpeg;base64,$b64"
+}
+
+function Send-CaptureStep([string]$StepName, [bool]$IncludeScreenshot) {
+    $clip = ""
+    try {
+        $rawClip = Get-Clipboard -Raw -ErrorAction SilentlyContinue
+        if ($rawClip -and $rawClip -match "setpos") { $clip = $rawClip.Trim() }
+    } catch {}
+
+    $payload = @{ step = $StepName; consolePos = $clip }
+    if ($IncludeScreenshot) {
+        $payload.image = Capture-ScreenBase64
+    }
+
+    try {
+        $json = $payload | ConvertTo-Json -Depth 4 -Compress
+        $resp = Invoke-RestMethod -Uri "$ServerUrl/api/cs2/capture-step" -Method Post -ContentType "application/json" -Body $json -TimeoutSec 15
+        Write-Host ("[OK] Captured step: " + $StepName.ToUpper() + " -> synced to $ServerUrl") -ForegroundColor Green
+        [Console]::Beep(950, 90)
+    } catch {
+        Write-Host ("[ERR] Failed to sync $StepName : " + $_.Exception.Message) -ForegroundColor Red
+        [Console]::Beep(350, 180)
+    }
+}
+
+Clear-Host
+Write-Host "=================================================================" -ForegroundColor Cyan
+Write-Host "  Protutech CS2Nades - In-Game 1-Button Capture Bridge Active" -ForegroundColor Yellow
+Write-Host "  Connected Website: $ServerUrl" -ForegroundColor Green
+Write-Host "=================================================================" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "  While standing in CS2 (no Alt-Tab needed):" -ForegroundColor White
+Write-Host "    [F8]  Capture Standing Spot Image + Coords" -ForegroundColor SkyBlue
+Write-Host "    [F9]  Capture Aim / Lineup Crosshair Image" -ForegroundColor Yellow
+Write-Host "    [F10] Capture Final Landing Spot Image" -ForegroundColor Green
+Write-Host "    [F7]  Toggle Optional Video Recording in Open Browser Tab" -ForegroundColor Magenta
+Write-Host "    [F11] Save & Auto-Sync Complete Lineup to Website" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "  Keep this window open in background while practicing. Press Ctrl+C to exit." -ForegroundColor DarkGray
+
+$VK_F7 = 0x76; $VK_F8 = 0x77; $VK_F9 = 0x78; $VK_F10 = 0x79; $VK_F11 = 0x7A
+$lastFire = @{}
+
+while ($true) {
+    $now = [Environment]::TickCount
+    foreach ($entry in @(
+        @{ key = $VK_F8;  step = "standing";      shot = $true },
+        @{ key = $VK_F9;  step = "aim";           shot = $true },
+        @{ key = $VK_F10; step = "landing";       shot = $true },
+        @{ key = $VK_F7;  step = "record_toggle"; shot = $false },
+        @{ key = $VK_F11; step = "save";          shot = $false }
+    )) {
+        $state = [KeyStateHelper]::GetAsyncKeyState($entry.key)
+        if (($state -band 0x8000) -ne 0) {
+            $prev = if ($lastFire.ContainsKey($entry.key)) { $lastFire[$entry.key] } else { 0 }
+            if (($now - $prev) -gt 650) {
+                $lastFire[$entry.key] = $now
+                Send-CaptureStep -StepName $entry.step -IncludeScreenshot $entry.shot
+            }
+        }
+    }
+    Start-Sleep -Milliseconds 45
+}
+`
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="CS2Nades-InGame-Bridge.ps1"')
+  res.send(ps1)
+})
+
+// 1-Click Windows Auto-Setup Installer (.bat): Installs GSI + Practice CFG + In-Game Hotkey Bridge!
+app.get('/api/cs2/sync-kit/setup.bat', (req, res) => {
+  const origin = getPublicOrigin(req)
+  const bat = `@echo off
+setlocal EnableDelayedExpansion
+title Protutech CS2Nades - 1-Click CS2 Auto-Sync Installer
+echo =======================================================================
+echo   Protutech CS2Nades - 1-Click CS2 Game Sync ^& Capture Installer
+echo   Website: ${origin}
+echo =======================================================================
+echo.
+
+set "CFG_DIR="
+for /f "tokens=2*" %%A in ('reg query "HKCU\\Software\\Valve\\Steam" /v SteamPath 2^>nul') do set "STEAM_DIR=%%B"
+if defined STEAM_DIR (
+  set "STEAM_DIR=!STEAM_DIR:/=\\!"
+  if exist "!STEAM_DIR!\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg" (
+    set "CFG_DIR=!STEAM_DIR!\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg"
+  )
+)
+
+for %%D in (C D E F G) do (
+  if not defined CFG_DIR (
+    if exist "%%D:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg" (
+      set "CFG_DIR=%%D:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg"
+    )
+  )
+  if not defined CFG_DIR (
+    if exist "%%D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg" (
+      set "CFG_DIR=%%D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg"
+    )
+  )
+)
+
+if not defined CFG_DIR (
+  echo [!] Could not auto-detect CS2 cfg folder. Please enter your CS2 game\\csgo\\cfg path:
+  set /p "CFG_DIR=Path: "
+)
+
+echo [1/3] Installing CS2 Live Game State Integration (GSI) into:
+echo       !CFG_DIR!\\gamestate_integration_cs2nades.cfg
+powershell -NoProfile -Command "Invoke-WebRequest -Uri '${origin}/api/cs2/sync-kit/gsi.cfg' -OutFile '!CFG_DIR!\\gamestate_integration_cs2nades.cfg'"
+
+echo [2/3] Installing Practice & Capture Binds CFG:
+echo       !CFG_DIR!\\cs2nades_practice.cfg
+(
+  echo // Protutech CS2Nades Practice ^& Capture Config
+  echo sv_cheats 1
+  echo bot_kick
+  echo mp_warmup_end
+  echo mp_freezetime 0
+  echo mp_roundtime_defuse 60
+  echo mp_maxmoney 65535
+  echo mp_startmoney 65535
+  echo mp_buytime 60000
+  echo mp_buy_anywhere 1
+  echo sv_infinite_ammo 1
+  echo ammo_grenade_limit_total 6
+  echo sv_grenade_trajectory_prac_pipreview 1
+  echo sv_grenade_trajectory_prac_trailtime 15
+  echo cl_grenadepreview 1
+  echo bind "alt" "noclip"
+  echo bind "h" "sv_rethrow_last_grenade"
+  echo bind "p" "getpos_exact"
+  echo mp_restartgame 1
+  echo echo ">>> CS2Nades Practice ^& Live Capture Ready! Use F8/F9/F10/F11 <<<"
+) > "!CFG_DIR!\\cs2nades_practice.cfg"
+
+echo [3/3] Downloading In-Game 1-Button Capture Bridge to Desktop...
+set "BRIDGE_DIR=%USERPROFILE%\\Desktop\\CS2Nades-Capture"
+mkdir "%BRIDGE_DIR%" 2>nul
+powershell -NoProfile -Command "Invoke-WebRequest -Uri '${origin}/api/cs2/sync-kit/bridge.ps1' -OutFile '%BRIDGE_DIR%\\CS2Nades-InGame-Bridge.ps1'"
+(
+  echo @echo off
+  echo powershell -NoProfile -ExecutionPolicy Bypass -File "%BRIDGE_DIR%\\CS2Nades-InGame-Bridge.ps1"
+) > "%BRIDGE_DIR%\\Start-CS2Nades-Capture.bat"
+
+echo.
+echo =======================================================================
+echo   DONE! Everything is linked to ${origin}
+echo   1. Restart CS2 (or type: exec cs2nades_practice in practice match)
+echo   2. Double-click Desktop\\CS2Nades-Capture\\Start-CS2Nades-Capture.bat
+echo   3. Stand in CS2 and press F8 (Stand) -^> F9 (Aim) -^> F10 (Land) -^> F11 (Save)
+echo =======================================================================
+echo.
+set /p "RUN_NOW=Launch the In-Game Capture Bridge right now? (Y/N): "
+if /I "%RUN_NOW%"=="Y" start "" "%BRIDGE_DIR%\\Start-CS2Nades-Capture.bat"
+pause
+`
+  res.setHeader('Content-Type', 'application/octet-stream')
+  res.setHeader('Content-Disposition', 'attachment; filename="CS2Nades-AutoSetup.bat"')
+  res.send(bat)
+})
+
+// ==========================================
+// 1-CLICK CROSS-DEVICE SYNC CODE BUNDLES
+// ==========================================
+const syncBundles = new Map() // code -> { lineups, favorites, createdAt }
+
+app.post('/api/sync/bundle', (req, res) => {
+  const { lineups, favorites } = req.body || {}
+  const code = Math.random().toString(36).substring(2, 8).toUpperCase()
+  syncBundles.set(code, {
+    lineups: Array.isArray(lineups) ? lineups : [],
+    favorites: Array.isArray(favorites) ? favorites : [],
+    createdAt: Date.now()
+  })
+  // Expire bundles older than 6 hours
+  const cutoff = Date.now() - 6 * 60 * 60 * 1000
+  for (const [k, v] of syncBundles.entries()) {
+    if (v.createdAt < cutoff) syncBundles.delete(k)
+  }
+  res.json({ success: true, code, expiresInMinutes: 360 })
+})
+
+app.get('/api/sync/bundle/:code', (req, res) => {
+  const code = String(req.params.code || '').toUpperCase().trim()
+  const bundle = syncBundles.get(code)
+  if (!bundle) {
+    return res.status(404).json({ success: false, error: 'Sync code not found or expired' })
+  }
+  res.json({ success: true, ...bundle })
 })
 
 // ==========================================

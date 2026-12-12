@@ -8,7 +8,6 @@ import { useThemeStore } from '../stores/themeStore'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
 import LineupCard from '../components/lineups/LineupCard.vue'
 import LineupModal from '../components/lineups/LineupModal.vue'
-import AddLineupModal from '../components/lineups/AddLineupModal.vue'
 import QuickAddBar from '../components/lineups/QuickAddBar.vue'
 import NadeIcon from '../components/common/NadeIcon.vue'
 import type { LineupDisplayMode } from '../types'
@@ -563,6 +562,5 @@ async function handleClearAll() {
 
     <!-- MODALS -->
     <LineupModal />
-    <AddLineupModal />
   </div>
 </template>

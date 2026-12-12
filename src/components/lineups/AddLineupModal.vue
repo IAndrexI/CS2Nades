@@ -7,6 +7,7 @@ import { useThemeStore } from '../../stores/themeStore'
 import { useCs2ServerStore } from '../../stores/cs2ServerStore'
 import NadeIcon from '../common/NadeIcon.vue'
 import VectorMapBlueprint from '../map/VectorMapBlueprint.vue'
+import LiveCaptureStudioPanel from './LiveCaptureStudioPanel.vue'
 import type {
   GrenadeType,
   MouseClickType,
@@ -23,7 +24,12 @@ import {
   radarToWorldCoords,
   formatSetposCommand
 } from '../../utils/coordinateMapper'
-import { clientToSvgRadarPct, computeTrajectoryArc } from '../../core/radar/coordinateEngine'
+import {
+  clientToSvgRadarPct,
+  computeTrajectoryArc,
+  getDefaultZForMap,
+  resolveRadarFloor
+} from '../../core/radar/coordinateEngine'
 import { isPointInMapBounds, snapPointToMapBounds } from '../../core/radar/mapBounds'
 import { findNearestCallout } from '../../data/mapsData'
 import { parseQuickLineupInput } from '../../utils/quickLineupParser'
@@ -71,7 +77,7 @@ const cs2ServerStore = useCs2ServerStore()
 
 void cs2ServerStore
 
-const activeTab = ref<'basics' | 'position' | 'screenshots' | 'guide'>('basics')
+const activeTab = ref<'capture' | 'basics' | 'position' | 'screenshots' | 'guide'>('capture')
 
 const quickFillText = ref<string>('')
 const rawCS2PosInput = ref<string>('')
@@ -113,6 +119,9 @@ const formData = reactive({
   videoUrl: '',
   imageUrl: '',
   aimScreenshot: '',
+  aimZoomScreenshot: '',
+  keysScreenshot: '',
+  keysPressed: ['SPACE'] as string[],
   standingScreenshot: '',
   landingScreenshot: '',
   description: '',
@@ -121,6 +130,7 @@ const formData = reactive({
   cs2Pos: undefined as
     | { x: number; y: number; z: number; pitch?: number; yaw?: number; roll?: number }
     | undefined,
+  landingWorldCoords: undefined as { x: number; y: number; z: number } | undefined,
   difficulty: 'easy' as 'easy' | 'medium' | 'hard',
   tags: ''
 })
@@ -255,18 +265,41 @@ watch(
         formData.videoUrl = l.videoUrl || ''
         formData.imageUrl = l.imageUrl || ''
         formData.aimScreenshot = l.aimScreenshot || ''
+        formData.aimZoomScreenshot = l.aimZoomScreenshot || ''
+        formData.keysScreenshot = l.keysScreenshot || ''
+        formData.keysPressed = Array.isArray(l.keysPressed) ? [...l.keysPressed] : ['SPACE']
         formData.standingScreenshot = l.standingScreenshot || ''
         formData.landingScreenshot = l.landingScreenshot || ''
         formData.description = l.description || ''
         formData.instructions = l.instructions?.length ? [...l.instructions] : ['']
         formData.consoleCommand = l.consoleCommand || ''
         formData.cs2Pos = l.cs2Pos ? { ...l.cs2Pos } : undefined
+        formData.landingWorldCoords = l.landingWorldCoords ? { ...l.landingWorldCoords } : undefined
         formData.difficulty = l.difficulty || 'easy'
         formData.tags = (l.tags || []).join(', ')
-        updateFromRadarOrigin(false)
-        updateFromRadarLanding(false)
+
+        // Preserve exact saved CS2 world coords & angles when editing instead of overwriting with rounded radar values
+        if (l.cs2Pos) {
+          worldCoords.originX = l.cs2Pos.x
+          worldCoords.originY = l.cs2Pos.y
+          worldCoords.originZ = l.cs2Pos.z
+          worldCoords.pitch = l.cs2Pos.pitch ?? 0
+          worldCoords.yaw = l.cs2Pos.yaw ?? 0
+          worldCoords.roll = l.cs2Pos.roll ?? 0
+        } else {
+          updateFromRadarOrigin(false)
+        }
+        if (l.landingWorldCoords) {
+          worldCoords.landingX = l.landingWorldCoords.x
+          worldCoords.landingY = l.landingWorldCoords.y
+          worldCoords.landingZ = l.landingWorldCoords.z
+        } else {
+          updateFromRadarLanding(false)
+        }
+        activeTab.value = 'basics'
       } else {
         formData.mapId = mapStore.currentMapId
+        activeTab.value = 'capture'
         if (lineupStore.draftOriginCoords) {
           formData.originCoords = snapCoordForMap(lineupStore.draftOriginCoords).coords
           updateFromRadarOrigin(false)
@@ -433,13 +466,18 @@ function updateFromRadarOrigin(shouldSnap = false) {
     }
   }
   const safePt = snapCoordForMap(formData.originCoords).coords
-  const world = radarToWorldCoords(safePt.x, safePt.y, formData.mapId, worldCoords.originZ)
+  const resolvedZ =
+    worldCoords.originZ !== 0
+      ? worldCoords.originZ
+      : getDefaultZForMap(formData.mapId, currentActiveFloor.value)
+  const world = radarToWorldCoords(safePt.x, safePt.y, formData.mapId, resolvedZ)
   worldCoords.originX = world.x
   worldCoords.originY = world.y
+  worldCoords.originZ = world.z
   formData.cs2Pos = {
     x: world.x,
     y: world.y,
-    z: worldCoords.originZ,
+    z: world.z,
     pitch: worldCoords.pitch,
     yaw: worldCoords.yaw,
     roll: worldCoords.roll
@@ -447,7 +485,7 @@ function updateFromRadarOrigin(shouldSnap = false) {
   formData.consoleCommand = formatSetposCommand(
     world.x,
     world.y,
-    worldCoords.originZ,
+    world.z,
     worldCoords.pitch,
     worldCoords.yaw,
     worldCoords.roll
@@ -460,14 +498,58 @@ function updateFromRadarLanding(shouldSnap = false) {
     if (snapped.wasOutOfBounds) {
       formData.landingCoords = snapped.coords
       setBoundsWarning(
-        `⚠️ Landing radar % was outside playable bounds — snapped to (${snapped.coords.x}%, ${snapped.coords.y}%).`
+        `Adjusted landing radar % inside playable bounds (${snapped.coords.x}%, ${snapped.coords.y}%).`
       )
     }
   }
   const safePt = snapCoordForMap(formData.landingCoords).coords
-  const world = radarToWorldCoords(safePt.x, safePt.y, formData.mapId, worldCoords.landingZ)
+  const resolvedZ =
+    worldCoords.landingZ !== 0
+      ? worldCoords.landingZ
+      : getDefaultZForMap(formData.mapId, currentActiveFloor.value)
+  const world = radarToWorldCoords(safePt.x, safePt.y, formData.mapId, resolvedZ)
   worldCoords.landingX = world.x
   worldCoords.landingY = world.y
+  worldCoords.landingZ = world.z
+  formData.landingWorldCoords = { x: world.x, y: world.y, z: world.z }
+}
+
+// ── STUDIO LIVE CAPTURE BRIDGE HANDLERS ────────────────────────
+function handleStudioOriginSync(payload: {
+  worldPos: { x: number; y: number; z: number; pitch?: number; yaw?: number; roll?: number }
+  radarCoords: Point2D
+  consoleCommand: string
+  radarFloor?: RadarFloorId
+}) {
+  if (payload.radarFloor && currentMapInfo.value.radarFloors?.length) {
+    lineupStore.activeFloorId = payload.radarFloor
+  }
+  const snapped = snapCoordForMap(payload.radarCoords)
+  formData.originCoords = snapped.coords
+  formData.cs2Pos = { ...payload.worldPos }
+  formData.consoleCommand = payload.consoleCommand
+  worldCoords.originX = payload.worldPos.x
+  worldCoords.originY = payload.worldPos.y
+  worldCoords.originZ = payload.worldPos.z
+  worldCoords.pitch = payload.worldPos.pitch ?? 0
+  worldCoords.yaw = payload.worldPos.yaw ?? 0
+  worldCoords.roll = payload.worldPos.roll ?? 0
+}
+
+function handleStudioLandingSync(payload: {
+  radarCoords: Point2D
+  worldPos?: { x: number; y: number; z: number }
+}) {
+  const snapped = snapCoordForMap(payload.radarCoords)
+  formData.landingCoords = snapped.coords
+  if (payload.worldPos) {
+    worldCoords.landingX = payload.worldPos.x
+    worldCoords.landingY = payload.worldPos.y
+    worldCoords.landingZ = payload.worldPos.z
+    formData.landingWorldCoords = { ...payload.worldPos }
+  } else {
+    updateFromRadarLanding(false)
+  }
 }
 
 // ── CS2 CONSOLE POS & SETPOS PARSING ──────────────────────────
@@ -479,6 +561,10 @@ function processCS2PosInput(val: string) {
 
   const parsed = parseCS2Pos(val)
   if (parsed && parsed.valid) {
+    // Auto-select correct floor on multi-level maps (Nuke / Vertigo) BEFORE checking bounds
+    if (currentMapInfo.value.radarFloors && currentMapInfo.value.radarFloors.length > 0) {
+      lineupStore.activeFloorId = resolveRadarFloor(formData.mapId, parsed.posZ)
+    }
     const rawRadar = worldToRadarCoords(parsed.posX, parsed.posY, formData.mapId)
     const snapped = snapCoordForMap(rawRadar)
 
@@ -891,9 +977,24 @@ function removeInstructionStep(index: number) {
 // ── STRICT VALIDATION & SAVE LINEUP ──────────────────────────
 function handleSubmit() {
   if (!formData.title.trim()) {
-    alert('Please provide a lineup title.')
-    activeTab.value = 'basics'
-    return
+    const nadeLabel =
+      formData.grenadeType === 'he'
+        ? 'HE Grenade'
+        : formData.grenadeType.charAt(0).toUpperCase() + formData.grenadeType.slice(1)
+    if (formData.startLocation.trim() && formData.endLocation.trim()) {
+      formData.title = `${formData.endLocation.trim()} ${nadeLabel} from ${formData.startLocation.trim()}`
+    } else if (
+      formData.standingScreenshot ||
+      formData.aimScreenshot ||
+      formData.landingScreenshot ||
+      formData.videoUrl
+    ) {
+      formData.title = `${currentMapInfo.value.name} ${nadeLabel} Lineup`
+    } else {
+      alert('Please provide a lineup title or capture at least one lineup frame.')
+      activeTab.value = 'capture'
+      return
+    }
   }
 
   // Strictly validate & snap both originCoords and landingCoords inside playable bounds
@@ -967,9 +1068,13 @@ function handleSubmit() {
     videoUrl: formData.videoUrl || undefined,
     imageUrl: primaryImg,
     aimScreenshot: formData.aimScreenshot || undefined,
+    aimZoomScreenshot: formData.aimZoomScreenshot || undefined,
+    keysScreenshot: formData.keysScreenshot || undefined,
+    keysPressed: formData.keysPressed.length ? [...formData.keysPressed] : undefined,
     standingScreenshot: formData.standingScreenshot || undefined,
     landingScreenshot: formData.landingScreenshot || undefined,
     cs2Pos: formData.cs2Pos,
+    landingWorldCoords: formData.landingWorldCoords,
     description: formData.description,
     instructions: cleanInstructions.length ? cleanInstructions : ['Execute throw alignment.'],
     consoleCommand: formData.consoleCommand || undefined,
@@ -1005,9 +1110,13 @@ function resetForm() {
   formData.videoUrl = ''
   formData.imageUrl = ''
   formData.aimScreenshot = ''
+  formData.aimZoomScreenshot = ''
+  formData.keysScreenshot = ''
+  formData.keysPressed = ['SPACE']
   formData.standingScreenshot = ''
   formData.landingScreenshot = ''
   formData.cs2Pos = undefined
+  formData.landingWorldCoords = undefined
   formData.description = ''
   formData.instructions = ['']
   formData.consoleCommand = ''
@@ -1017,7 +1126,7 @@ function resetForm() {
   formData.tags = ''
   formData.isTeamShared = true
   pickerTarget.value = 'origin'
-  activeTab.value = 'basics'
+  activeTab.value = 'capture'
 }
 </script>
 
@@ -1062,19 +1171,32 @@ function resetForm() {
 
         <!-- NAVIGATION TABS -->
         <div
-          class="flex items-center gap-1.5 px-5 py-2.5 bg-slate-950 border-b border-slate-800 overflow-x-auto scrollbar-none text-xs font-bold"
+          class="flex items-center gap-1.5 px-5 py-2.5 bg-slate-950 border-b border-slate-800 overflow-x-auto scrollbar-none text-xs font-semibold"
         >
+          <button
+            @click="activeTab = 'capture'"
+            :class="[
+              'px-3.5 py-1.5 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0',
+              activeTab === 'capture'
+                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+            ]"
+          >
+            <Camera class="w-3.5 h-3.5" />
+            <span>Live Capture Studio</span>
+          </button>
+
           <button
             @click="activeTab = 'basics'"
             :class="[
               'px-3.5 py-1.5 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0',
               activeTab === 'basics'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
             ]"
           >
             <Layers class="w-3.5 h-3.5" />
-            <span>1. Essentials</span>
+            <span>Essentials</span>
           </button>
 
           <button
@@ -1082,12 +1204,12 @@ function resetForm() {
             :class="[
               'px-3.5 py-1.5 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0',
               activeTab === 'position'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
             ]"
           >
             <Terminal class="w-3.5 h-3.5" />
-            <span>2. Position &amp; Console Pos</span>
+            <span>Position &amp; Coords</span>
             <span v-if="formData.cs2Pos" class="w-2 h-2 rounded-full bg-emerald-400"></span>
           </button>
 
@@ -1096,12 +1218,12 @@ function resetForm() {
             :class="[
               'px-3.5 py-1.5 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0',
               activeTab === 'screenshots'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
             ]"
           >
             <ImageIcon class="w-3.5 h-3.5" />
-            <span>3. In-Game Screenshots</span>
+            <span>Manual Media</span>
             <span
               v-if="formData.aimScreenshot || formData.standingScreenshot"
               class="w-2 h-2 rounded-full bg-emerald-400"
@@ -1113,17 +1235,31 @@ function resetForm() {
             :class="[
               'px-3.5 py-1.5 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0',
               activeTab === 'guide'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
             ]"
           >
             <FileText class="w-3.5 h-3.5" />
-            <span>4. Instructions &amp; Notes</span>
+            <span>Notes</span>
           </button>
         </div>
 
         <!-- BODY -->
         <div class="flex-grow overflow-y-auto p-5 sm:p-6 text-xs text-slate-200">
+          <!-- TAB 0: BUILT-IN 1-BUTTON LIVE IN-GAME CAPTURE STUDIO -->
+          <div v-show="activeTab === 'capture'">
+            <LiveCaptureStudioPanel
+              :form-data="formData"
+              :is-active="activeTab === 'capture' && lineupStore.isAddModalOpen"
+              @sync-origin-from-pos="handleStudioOriginSync"
+              @sync-landing-coords="handleStudioLandingSync"
+              @upload-image-file="({ file, slot }) => handleImageFile(file, slot)"
+              @upload-video-file="(file) => handleVideoFile(file)"
+              @preview-image="(url) => (selectedImagePreview = url)"
+              @save-lineup="handleSubmit"
+            />
+          </div>
+
           <!-- TAB 1: BASICS & ESSENTIALS -->
           <div v-show="activeTab === 'basics'" class="flex flex-col gap-4 animate-fade-in">
             <!-- SMART QUICK-TYPE & 1-CLICK POPULATE BOX -->

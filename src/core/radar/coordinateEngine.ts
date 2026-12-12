@@ -40,6 +40,33 @@ export function normalizeMapId(rawMapId: string): string {
   return clean
 }
 
+export const DEFAULT_Z_BY_MAP: Record<string, number> = {
+  mirage: -160,
+  dust2: 0,
+  inferno: 128,
+  nuke: -380,
+  ancient: 100,
+  anubis: 50,
+  vertigo: 11760,
+  overpass: 250,
+  train: 0,
+  cache: 0,
+  cobblestone: 0,
+  cbble: 0,
+  office: 0,
+  italy: 0
+}
+
+/**
+ * Retrieves the default ground Z elevation for a map & optional radar floor.
+ */
+export function getDefaultZForMap(mapId: string, floor?: RadarFloorId): number {
+  const normalized = normalizeMapId(mapId)
+  if (normalized === 'nuke' && floor === 'lower') return -640
+  if (normalized === 'vertigo' && floor === 'lower') return 11520
+  return DEFAULT_Z_BY_MAP[normalized] ?? 0
+}
+
 /**
  * Retrieves the radar calibration config for a given map.
  */
@@ -102,11 +129,12 @@ export function worldToRadarCoords(
 
 /**
  * Inverse transformation: converts 0-100% radar coordinates back into exact CS2 in-game World (X, Y).
+ * Preserves 2-decimal precision so round-trip radar <-> world conversion has zero rounding drift.
  */
 export function radarToWorldCoords(
   mapId: string,
   radarPoint: Point2D,
-  defaultZ = 0
+  defaultZ?: number
 ): { x: number; y: number; z: number } {
   const cal = getMapCalibration(mapId)
   const pixelX = (radarPoint.x / 100) * RADAR_TEXTURE_SIZE
@@ -114,11 +142,38 @@ export function radarToWorldCoords(
 
   const worldX = cal.pos_x + pixelX * cal.scale
   const worldY = cal.pos_y - pixelY * cal.scale
+  const resolvedZ = defaultZ !== undefined ? defaultZ : getDefaultZForMap(mapId)
 
   return {
-    x: Math.round(worldX),
-    y: Math.round(worldY),
-    z: Math.round(defaultZ)
+    x: Number(worldX.toFixed(2)),
+    y: Number(worldY.toFixed(2)),
+    z: Number(resolvedZ.toFixed(2))
+  }
+}
+
+/**
+ * Computes accurate CS2 directional yaw (and estimated throw pitch) from origin to landing world points.
+ */
+export function computeAimAnglesFromWorld(
+  originWorld: { x: number; y: number; z?: number },
+  landingWorld: { x: number; y: number; z?: number },
+  throwType: ThrowType | string = 'standing'
+): { pitch: number; yaw: number } {
+  const dx = landingWorld.x - originWorld.x
+  const dy = landingWorld.y - originWorld.y
+  const yaw = Number(((Math.atan2(dy, dx) * 180) / Math.PI).toFixed(2))
+  const dist = Math.hypot(dx, dy)
+  let pitch = -18
+  if (throwType === 'jumpthrow' || throwType === 'w_jumpthrow' || throwType === 'run_jumpthrow') {
+    pitch = -Math.min(55, Math.max(18, dist / 45))
+  } else if (throwType === 'rightclick') {
+    pitch = -6
+  } else {
+    pitch = -Math.min(48, Math.max(8, dist / 38))
+  }
+  return {
+    pitch: Number(pitch.toFixed(2)),
+    yaw
   }
 }
 
@@ -184,10 +239,11 @@ export function parseGetPosCommand(rawText: string): CS2WorldCoords | null {
 }
 
 /**
- * Formats CS2WorldCoords into a ready-to-paste CS2 console command.
+ * Formats CS2WorldCoords into a ready-to-paste CS2 console command using `setpos_exact`
+ * so CS2 teleports to the exact sub-unit coordinate without snapping.
  */
 export function formatSetPosCommand(coords: CS2WorldCoords): string {
-  return `setpos ${coords.x.toFixed(1)} ${coords.y.toFixed(1)} ${coords.z.toFixed(1)}; setang ${coords.pitch.toFixed(2)} ${coords.yaw.toFixed(2)} 0`
+  return `setpos_exact ${coords.x.toFixed(2)} ${coords.y.toFixed(2)} ${coords.z.toFixed(2)}; setang ${coords.pitch.toFixed(2)} ${coords.yaw.toFixed(2)} 0.00`
 }
 
 /**

@@ -173,6 +173,9 @@ export interface Lineup {
   imageUrl?: string
   standingScreenshot?: string
   aimScreenshot?: string
+  aimZoomScreenshot?: string
+  keysScreenshot?: string
+  keysPressed?: string[]
   landingScreenshot?: string
   standingSvg?: string
   aimSvg?: string

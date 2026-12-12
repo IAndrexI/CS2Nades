@@ -6,7 +6,6 @@ import { useLineupStore } from '../stores/lineupStore'
 import { useMapStore } from '../stores/mapStore'
 import LineupCard from '../components/lineups/LineupCard.vue'
 import LineupModal from '../components/lineups/LineupModal.vue'
-import AddLineupModal from '../components/lineups/AddLineupModal.vue'
 import QuickAddBar from '../components/lineups/QuickAddBar.vue'
 import CommunityPresetsModal from '../components/lineups/CommunityPresetsModal.vue'
 import type { Lineup, LineupDisplayMode } from '../types'
@@ -614,7 +613,6 @@ function addAllVisibleToPersonalBook() {
 
     <!-- MODALS -->
     <LineupModal />
-    <AddLineupModal />
     <CommunityPresetsModal
       v-if="lineupStore.isPresetsModalOpen"
       @close="lineupStore.isPresetsModalOpen = false"

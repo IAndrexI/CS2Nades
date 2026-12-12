@@ -37,6 +37,14 @@ const EXECUTES_STORAGE_KEY = 'cs2_stratbook_executes_v2'
 const BASIC_LINEUPS_KEY = 'cs2_stratbook_show_basic_lineups'
 const LINEUP_DISPLAY_MODE_KEY = 'cs2_stratbook_lineup_display_mode'
 const MODAL_DISPLAY_MODE_KEY = 'cs2_stratbook_modal_display_mode'
+const PENDING_SYNC_QUEUE_KEY = 'cs2_stratbook_sync_queue_v1'
+
+interface PendingSyncOp {
+  op: 'upsert' | 'delete'
+  id: string
+  lineup?: Lineup
+  timestamp: number
+}
 
 export const useLineupStore = defineStore('lineup', () => {
   const mapStore = useMapStore()
@@ -83,6 +91,9 @@ export const useLineupStore = defineStore('lineup', () => {
   // Sync state
   const isSyncing = ref<boolean>(false)
   const syncStatus = ref<'synced' | 'syncing' | 'offline'>('synced')
+  const pendingSyncOps = ref<PendingSyncOp[]>([])
+  const pendingSyncCount = computed(() => pendingSyncOps.value.length)
+  const lastSyncError = ref<string | null>(null)
   const lastRealtimeEvent = ref<{
     type: 'added' | 'updated' | 'deleted'
     lineup?: Lineup
@@ -205,8 +216,36 @@ export const useLineupStore = defineStore('lineup', () => {
       ) {
         modalDisplayMode.value = storedModalMode
       }
+
+      const storedQueue = localStorage.getItem(PENDING_SYNC_QUEUE_KEY)
+      if (storedQueue) {
+        const parsedQueue = JSON.parse(storedQueue)
+        if (Array.isArray(parsedQueue)) pendingSyncOps.value = parsedQueue
+      }
     } catch (e) {
       console.error('Failed to load custom lineups from storage', e)
+    }
+  }
+
+  function savePendingSyncQueue() {
+    try {
+      localStorage.setItem(PENDING_SYNC_QUEUE_KEY, JSON.stringify(pendingSyncOps.value))
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function enqueueSyncOp(op: PendingSyncOp) {
+    pendingSyncOps.value = pendingSyncOps.value.filter((item) => item.id !== op.id)
+    pendingSyncOps.value.push(op)
+    savePendingSyncQueue()
+  }
+
+  function clearQueuedSyncOp(id: string) {
+    const before = pendingSyncOps.value.length
+    pendingSyncOps.value = pendingSyncOps.value.filter((item) => item.id !== id)
+    if (pendingSyncOps.value.length !== before) {
+      savePendingSyncQueue()
     }
   }
 
@@ -813,15 +852,21 @@ export const useLineupStore = defineStore('lineup', () => {
     axios
       .delete(`/api/lineups/${id}`)
       .then(() => {
+        clearQueuedSyncOp(id)
         syncStatus.value = 'synced'
+        lastSyncError.value = null
         lastSyncTime.value = formatSyncTime()
       })
       .catch((err: any) => {
         if (err?.response?.status === 404) {
+          clearQueuedSyncOp(id)
           syncStatus.value = 'synced'
+          lastSyncError.value = null
           lastSyncTime.value = formatSyncTime()
         } else {
+          enqueueSyncOp({ op: 'delete', id, timestamp: Date.now() })
           syncStatus.value = 'offline'
+          lastSyncError.value = 'Queued delete until server reconnects'
         }
       })
   }
@@ -999,6 +1044,9 @@ export const useLineupStore = defineStore('lineup', () => {
       imageUrl: l.imageUrl || '',
       standingScreenshot: l.standingScreenshot || '',
       aimScreenshot: l.aimScreenshot || '',
+      aimZoomScreenshot: l.aimZoomScreenshot || '',
+      keysScreenshot: l.keysScreenshot || '',
+      keysPressed: Array.isArray(l.keysPressed) ? l.keysPressed : [],
       landingScreenshot: l.landingScreenshot || '',
       videoUrl: l.videoUrl || '',
       proPlayer: l.proPlayer || '',
@@ -1097,11 +1145,42 @@ export const useLineupStore = defineStore('lineup', () => {
     }
   }
 
+  async function flushPendingSyncQueue(): Promise<boolean> {
+    if (pendingSyncOps.value.length === 0) return true
+    const queueSnapshot = [...pendingSyncOps.value]
+    let allOk = true
+
+    for (const op of queueSnapshot) {
+      try {
+        if (op.op === 'delete') {
+          await axios.delete(`/api/lineups/${op.id}`).catch((err: any) => {
+            if (err?.response?.status !== 404) throw err
+          })
+          clearQueuedSyncOp(op.id)
+        } else if (op.op === 'upsert' && op.lineup) {
+          const res = await axios.post('/api/lineups', op.lineup)
+          if (res.data?.id) {
+            const idx = customLineups.value.findIndex((l) => l.id === op.lineup!.id)
+            if (idx >= 0) {
+              customLineups.value[idx] = { ...customLineups.value[idx], ...res.data }
+            }
+          }
+          clearQueuedSyncOp(op.id)
+        }
+      } catch {
+        allOk = false
+      }
+    }
+    return allOk
+  }
+
   async function syncWithServer() {
     if (isSyncing.value) return
     isSyncing.value = true
     syncStatus.value = 'syncing'
     try {
+      await flushPendingSyncQueue()
+
       const res = await axios.get('/api/lineups')
       const rawData = res.data
       const serverLineups: Lineup[] = Array.isArray(rawData)
@@ -1153,13 +1232,61 @@ export const useLineupStore = defineStore('lineup', () => {
       pendingConflicts.value = conflicts
       isConflictModalOpen.value = conflicts.length > 0
 
-      syncStatus.value = 'synced'
+      syncStatus.value = pendingSyncOps.value.length > 0 ? 'offline' : 'synced'
+      lastSyncError.value = null
       lastSyncTime.value = formatSyncTime()
-    } catch (e) {
+    } catch (e: any) {
       syncStatus.value = 'offline'
+      lastSyncError.value = e?.message || 'Server unreachable — changes queued locally'
       console.warn('Server sync not reachable, working in offline mode:', e)
     } finally {
       isSyncing.value = false
+    }
+  }
+
+  async function createSyncCode(): Promise<{ success: boolean; code?: string; error?: string }> {
+    try {
+      const res = await axios.post('/api/sync/bundle', {
+        lineups: customLineups.value,
+        favorites: favoriteIds.value
+      })
+      if (res.data?.success && res.data?.code) {
+        return { success: true, code: res.data.code }
+      }
+      return { success: false, error: 'Could not generate sync code.' }
+    } catch (err: any) {
+      return { success: false, error: err?.response?.data?.error || err?.message || 'Sync server unreachable.' }
+    }
+  }
+
+  async function pullSyncCode(code: string): Promise<{ success: boolean; count?: number; error?: string }> {
+    const clean = code.trim().toUpperCase()
+    if (!clean) return { success: false, error: 'Enter a 6-character sync code.' }
+    try {
+      const res = await axios.get(`/api/sync/bundle/${encodeURIComponent(clean)}`)
+      const incoming: Lineup[] = Array.isArray(res.data?.lineups) ? res.data.lineups : []
+      const incomingFavs: string[] = Array.isArray(res.data?.favorites) ? res.data.favorites : []
+
+      let added = 0
+      for (const item of incoming) {
+        if (!item || !item.id) continue
+        const idx = customLineups.value.findIndex((l) => l.id === item.id)
+        if (idx >= 0) {
+          customLineups.value[idx] = { ...customLineups.value[idx], ...item }
+        } else {
+          customLineups.value.unshift(item)
+          added++
+        }
+        await pushToServer(item)
+      }
+      for (const fav of incomingFavs) {
+        if (!favoriteIds.value.includes(fav)) favoriteIds.value.push(fav)
+      }
+      saveToStorage()
+      lastSyncTime.value = formatSyncTime()
+      return { success: true, count: incoming.length || added }
+    } catch (err: any) {
+      return { success: false, error: err?.response?.data?.error || 'Sync code not found or expired.' }
     }
   }
 
@@ -1204,11 +1331,15 @@ export const useLineupStore = defineStore('lineup', () => {
           customLineups.value[idx] = { ...customLineups.value[idx], ...res.data }
         }
       }
-      syncStatus.value = 'synced'
+      clearQueuedSyncOp(lineup.id)
+      syncStatus.value = pendingSyncOps.value.length > 0 ? 'offline' : 'synced'
+      lastSyncError.value = null
       lastSyncTime.value = formatSyncTime()
       return true
     } catch {
+      enqueueSyncOp({ op: 'upsert', id: lineup.id, lineup, timestamp: Date.now() })
       syncStatus.value = 'offline'
+      lastSyncError.value = 'Saved locally — will auto-sync on reconnect'
       return false
     }
   }
@@ -1223,14 +1354,18 @@ export const useLineupStore = defineStore('lineup', () => {
           customLineups.value[idx] = { ...customLineups.value[idx], ...res.data }
         }
       }
-      syncStatus.value = 'synced'
+      clearQueuedSyncOp(lineup.id)
+      syncStatus.value = pendingSyncOps.value.length > 0 ? 'offline' : 'synced'
+      lastSyncError.value = null
       lastSyncTime.value = formatSyncTime()
       return true
     } catch (err: any) {
       if (err?.response?.status === 404) {
         return pushToServer(lineup)
       }
+      enqueueSyncOp({ op: 'upsert', id: lineup.id, lineup, timestamp: Date.now() })
       syncStatus.value = 'offline'
+      lastSyncError.value = 'Update queued locally — will auto-sync on reconnect'
       return false
     }
   }
@@ -1647,11 +1782,16 @@ export const useLineupStore = defineStore('lineup', () => {
     placementStep,
     isSyncing,
     syncStatus,
+    pendingSyncCount,
+    lastSyncError,
     lastRealtimeEvent,
     isConflictModalOpen,
     pendingConflicts,
     lastSyncTime,
     initRealtimeSync,
+    flushPendingSyncQueue,
+    createSyncCode,
+    pullSyncCode,
     getLineupById,
     isInPersonalBook,
     quickAddToPersonalBook,

@@ -44,7 +44,10 @@ import {
   Maximize2,
   Layers,
   Monitor,
-  Terminal
+  Terminal,
+  Camera,
+  Video,
+  Save
 } from 'lucide-vue-next'
 
 const route = useRoute()
@@ -389,6 +392,17 @@ function handleSelectLineup(lineup: Lineup) {
 function handleCloseLineup() {
   lineupStore.closeLineup()
   companionStore.sendCommand('close_lineup')
+}
+
+const lastCaptureTapFeedback = ref<string | null>(null)
+function handleRemoteCaptureStep(step: 'standing' | 'aim' | 'landing' | 'record_toggle' | 'save', label: string) {
+  companionStore.sendCommand('capture_step', { step })
+  lastCaptureTapFeedback.value = `Sent: ${label}`
+  setTimeout(() => {
+    if (lastCaptureTapFeedback.value === `Sent: ${label}`) {
+      lastCaptureTapFeedback.value = null
+    }
+  }, 2200)
 }
 
 function handleFilterNade(type: GrenadeType | 'all') {
@@ -764,6 +778,56 @@ function parseAndExecuteVoice(text: string) {
         >
           Sync PC
         </button>
+      </div>
+
+      <!-- 1-TAP IN-GAME CAPTURE REMOTE (TRIGGERS CONNECTED PC STUDIO WITHOUT ALT-TAB) -->
+      <div class="p-3 bg-slate-900/95 border border-white/[0.08] rounded-2xl flex flex-col gap-2 shadow-md">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold text-white flex items-center gap-1.5">
+            <Camera class="w-3.5 h-3.5 text-amber-400" />
+            <span>In-Game Lineup Capture Remote</span>
+          </span>
+          <span class="text-[10px] font-mono text-emerald-400">
+            {{ lastCaptureTapFeedback || 'Stand in CS2 & tap' }}
+          </span>
+        </div>
+        <div class="grid grid-cols-5 gap-1.5">
+          <button
+            @click="handleRemoteCaptureStep('standing', '1. Standing Spot')"
+            class="py-2 px-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[10px] font-semibold flex flex-col items-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <MapPin class="w-3.5 h-3.5" />
+            <span>1. Stand</span>
+          </button>
+          <button
+            @click="handleRemoteCaptureStep('aim', '2. Aim Spot')"
+            class="py-2 px-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[10px] font-semibold flex flex-col items-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <Crosshair class="w-3.5 h-3.5" />
+            <span>2. Aim</span>
+          </button>
+          <button
+            @click="handleRemoteCaptureStep('landing', '3. Landing Spot')"
+            class="py-2 px-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10px] font-semibold flex flex-col items-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <Eye class="w-3.5 h-3.5" />
+            <span>3. Land</span>
+          </button>
+          <button
+            @click="handleRemoteCaptureStep('record_toggle', 'Toggle Recording')"
+            class="py-2 px-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 text-[10px] font-semibold flex flex-col items-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <Video class="w-3.5 h-3.5" />
+            <span>Record</span>
+          </button>
+          <button
+            @click="handleRemoteCaptureStep('save', 'Save & Sync')"
+            class="py-2 px-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-bold flex flex-col items-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <Save class="w-3.5 h-3.5" />
+            <span>Save</span>
+          </button>
+        </div>
       </div>
 
       <!-- VOICE COMMAND STRIP / BAR -->

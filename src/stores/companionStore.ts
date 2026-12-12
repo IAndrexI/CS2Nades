@@ -4,6 +4,7 @@ import { io, Socket } from 'socket.io-client'
 import { useMapStore } from './mapStore'
 import { useLineupStore } from './lineupStore'
 import { useGameRoomStore } from './gameRoomStore'
+import { useCaptureStudioStore } from './captureStudioStore'
 import type { GrenadeType, TeamSide } from '../types'
 
 export interface VoiceFeedback {
@@ -289,6 +290,17 @@ export const useCompanionStore = defineStore('companion', () => {
       case 'quick_search':
         if (payload?.query !== undefined) {
           mapStore.searchQuery = payload.query
+        }
+        break
+
+      case 'capture_step':
+        if (payload?.step) {
+          try {
+            const captureStudio = useCaptureStudioStore()
+            captureStudio.triggerRemoteCaptureCommand(payload.step)
+          } catch (e) {
+            console.error('Error triggering remote capture step:', e)
+          }
         }
         break
     }

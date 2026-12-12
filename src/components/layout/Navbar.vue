@@ -16,6 +16,7 @@ import PracticeServerModal from '../common/PracticeServerModal.vue'
 import RemotePairModal from '../common/RemotePairModal.vue'
 import InstallAppModal from '../common/InstallAppModal.vue'
 import { useCompanionStore } from '../../stores/companionStore'
+import { useCs2ServerStore } from '../../stores/cs2ServerStore'
 import { usePwaStore } from '../../stores/pwaStore'
 import { useVoiceStore } from '../../stores/voiceStore'
 
@@ -59,6 +60,7 @@ const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const gameRoomStore = useGameRoomStore()
 const companionStore = useCompanionStore()
+const cs2ServerStore = useCs2ServerStore()
 const pwaStore = usePwaStore()
 const voiceStore = useVoiceStore()
 const router = useRouter()
@@ -396,12 +398,12 @@ onUnmounted(() => {
 
       <!-- RIGHT CLUSTER: DECLUTTERED — ONLY 3 CLEAN CONTROLS -->
       <div class="flex items-center gap-2 shrink-0">
-        <!-- 1. SYNC / PHONE STATUS PILL (+ DISCONNECT IF PAIRED) -->
+        <!-- 1. SYNC / CS2 LINK / PHONE STATUS PILL (+ DISCONNECT IF PAIRED) -->
         <div class="hidden sm:flex items-center gap-1">
           <button
-            @click="lineupStore.syncWithServer()"
+            @click="isDataModalOpen = true"
             class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-200 transition-all cursor-pointer"
-            :title="lineupStore.lastSyncTime ? `Last synced at ${lineupStore.lastSyncTime} — Click to sync now` : 'Click to sync lineups with server'"
+            :title="lineupStore.lastSyncTime ? `Last synced at ${lineupStore.lastSyncTime} — Open Sync & CS2 Link Hub` : 'Open Sync & CS2 Link Hub'"
           >
             <span
               :class="[
@@ -410,18 +412,24 @@ onUnmounted(() => {
                   ? 'bg-amber-400 animate-pulse'
                   : lineupStore.syncStatus === 'offline'
                     ? 'bg-rose-400'
-                    : 'bg-emerald-400'
+                    : cs2ServerStore.gsiConnected
+                      ? 'bg-sky-400 animate-pulse'
+                      : 'bg-emerald-400'
               ]"
             ></span>
             <span class="hidden xl:inline text-[11px] text-slate-300">
               {{
-                companionStore.isPaired
-                  ? 'Phone Live'
-                  : lineupStore.syncStatus === 'syncing'
-                    ? 'Syncing'
-                    : lineupStore.syncStatus === 'offline'
-                      ? 'Offline'
-                      : 'Synced'
+                cs2ServerStore.gsiConnected
+                  ? 'CS2 Live'
+                  : companionStore.isPaired
+                    ? 'Phone Live'
+                    : lineupStore.syncStatus === 'syncing'
+                      ? 'Syncing'
+                      : lineupStore.pendingSyncCount > 0
+                        ? `Queued (${lineupStore.pendingSyncCount})`
+                        : lineupStore.syncStatus === 'offline'
+                          ? 'Offline'
+                          : 'Synced'
               }}
             </span>
           </button>
@@ -460,11 +468,11 @@ onUnmounted(() => {
             <div class="flex items-center justify-between px-1">
               <span class="text-[11px] font-semibold text-slate-400 tracking-tight">Tools &amp; Workspace</span>
               <button
-                @click="lineupStore.syncWithServer()"
+                @click="isDataModalOpen = true; isToolsDropdownOpen = false"
                 class="flex items-center gap-1 text-[11px] text-emerald-400 hover:underline cursor-pointer"
               >
                 <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': lineupStore.syncStatus === 'syncing' }" />
-                <span>{{ lineupStore.syncStatus === 'syncing' ? 'Syncing...' : 'Sync Server' }}</span>
+                <span>Sync &amp; CS2 Hub</span>
               </button>
             </div>
 

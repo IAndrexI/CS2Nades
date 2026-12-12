@@ -117,8 +117,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.mirage!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 56, y: 76 },
-      b: { x: 23, y: 28 }
+      a: { x: 53.9, y: 76.3 },
+      b: { x: 22.7, y: 28.6 }
     },
     callouts: [],
     description: 'Iconic three-lane tactical desert map featuring fast-paced Mid window control battles, synchronized A-site executes, and B apartment splits.',
@@ -136,8 +136,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.dust2!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 80, y: 16 },
-      b: { x: 20, y: 13 }
+      a: { x: 79.5, y: 13.7 },
+      b: { x: 20.9, y: 16.8 }
     },
     callouts: [],
     description: 'The legendary four-square layout built on long-range A-Long duels, Mid Xbox control, and fast Catwalk splits.',
@@ -155,8 +155,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.inferno!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 81, y: 70 },
-      b: { x: 49, y: 22 }
+      a: { x: 81.7, y: 68.3 },
+      b: { x: 49.3, y: 21.6 }
     },
     callouts: [],
     description: 'Choke-point heavy village map demanding deep Banana utility stacks, Coffins/CT executes, and coordinated Arch/Pit splits.',
@@ -192,8 +192,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.nuke!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 58, y: 50 },
-      b: { x: 57, y: 54 }
+      a: { x: 57.8, y: 51.0 },
+      b: { x: 56.6, y: 54.1 }
     },
     callouts: [],
     description: 'Multi-level nuclear facility with Upper/Lower radar layers, iconic Outside smoke walls, Skylight glass lineups, and fast Ramp splits.',
@@ -211,8 +211,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.ancient!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 30, y: 26 },
-      b: { x: 75, y: 41 }
+      a: { x: 30.0, y: 26.1 },
+      b: { x: 74.6, y: 41.0 }
     },
     callouts: [],
     description: 'Mesoamerican jungle ruin emphasizing instant T-Spawn Mid/Cave smokes, Donut control, and synchronized B-Ramp executes.',
@@ -230,8 +230,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.anubis!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 74, y: 27 },
-      b: { x: 33, y: 49 }
+      a: { x: 75.5, y: 26.5 },
+      b: { x: 32.7, y: 48.8 }
     },
     callouts: [],
     description: 'Egyptian archaeological complex with waterway Canals control, Mid Bridge crossfires, and B-site triple smoke executes.',
@@ -249,8 +249,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.cache!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 31, y: 27 },
-      b: { x: 35, y: 79 }
+      a: { x: 30.6, y: 26.0 },
+      b: { x: 34.8, y: 79.8 }
     },
     callouts: [],
     description: 'Premier Active Duty three-lane industrial facility (replacing Train in the 7-map Active Duty pool) featuring explosive A-Main executes, Mid Z control, and Sun Room utility.',
@@ -268,8 +268,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.train!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 63, y: 50 },
-      b: { x: 53, y: 76 }
+      a: { x: 62.9, y: 49.9 },
+      b: { x: 53.0, y: 76.0 }
     },
     callouts: [],
     description: 'CS2 industrial rail yard in the Reserve Pool (succeeded by Cache in Active Duty Premier), featuring cross-map T-Spawn smoke walls, Ivy control, and Upper/Lower B-Halls executes.',
@@ -305,8 +305,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.vertigo!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 69, y: 60 },
-      b: { x: 23, y: 24 }
+      a: { x: 68.8, y: 60.1 },
+      b: { x: 23.1, y: 24.0 }
     },
     callouts: [],
     description: 'High-altitude skyscraper construction site in the CS2 Reserve Pool with dual-floor 50F/51F radar layers, intense A-Ramp smoke walls, and B-Stairs executes.',
@@ -324,8 +324,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.overpass!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 52, y: 20 },
-      b: { x: 70, y: 33 }
+      a: { x: 53.0, y: 21.0 },
+      b: { x: 71.5, y: 35.3 }
     },
     callouts: [],
     description: 'Sprawling canal and park map in the CS2 Reserve Pool featuring deep B-site Heaven/Bridge executes from Water and long-range A-site Bank/Dumpster setups.',
@@ -343,8 +343,8 @@ export const MAPS_DATA: MapInfo[] = [
     calibration: CS2_RADAR_CALIBRATIONS.cobblestone!,
     viewBox: '0 0 1000 1000',
     sites: {
-      a: { x: 34, y: 74 },
-      b: { x: 68, y: 66 }
+      a: { x: 33.6, y: 76.3 },
+      b: { x: 69.0, y: 63.3 }
     },
     callouts: [],
     description: 'Historic French castle map featuring Drop Room verticality, elevated B-Plat executes, Dragonlore Courtyard battles, and A-Long rotations.',

@@ -1,6 +1,12 @@
 import type { GrenadeType, Point2D, TeamSide, ThrowType, TickrateType } from '../types'
 import { MAPS_DATA } from '../data/mapsData'
-import { radarToWorldCoords } from '../core/radar/coordinateEngine'
+import {
+  computeAimAnglesFromWorld,
+  formatSetPosCommand,
+  getDefaultZForMap,
+  radarToWorldCoords
+} from '../core/radar/coordinateEngine'
+import { snapPointToMapBounds } from '../core/radar/mapBounds'
 
 export interface ParsedLineupDraft {
   title: string
@@ -152,16 +158,24 @@ export function parseQuickLineupInput(input: string, currentMapId = 'mirage'): P
     site = 'Mid'
   }
 
-  const worldOrigin = radarToWorldCoords(mapId, originCoords, -120)
+  const safeOrigin = snapPointToMapBounds(mapId, originCoords)
+  const safeLanding = snapPointToMapBounds(mapId, landingCoords)
+  originCoords = { x: safeOrigin.x, y: safeOrigin.y }
+  landingCoords = { x: safeLanding.x, y: safeLanding.y }
+
+  const defaultZ = getDefaultZForMap(mapId)
+  const worldOrigin = radarToWorldCoords(mapId, originCoords, defaultZ)
+  const worldLanding = radarToWorldCoords(mapId, landingCoords, defaultZ)
+  const angles = computeAimAnglesFromWorld(worldOrigin, worldLanding, throwType)
   const cs2Pos = {
     x: worldOrigin.x,
     y: worldOrigin.y,
     z: worldOrigin.z,
-    pitch: -32.0,
-    yaw: -115.0,
+    pitch: angles.pitch,
+    yaw: angles.yaw,
     roll: 0
   }
-  const consoleCommand = `setpos ${cs2Pos.x} ${cs2Pos.y} ${cs2Pos.z}; setang ${cs2Pos.pitch} ${cs2Pos.yaw} 0`
+  const consoleCommand = formatSetPosCommand(cs2Pos)
 
   const nadeLabel =
     grenadeType === 'he'

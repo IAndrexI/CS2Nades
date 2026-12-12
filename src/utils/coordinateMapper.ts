@@ -44,18 +44,18 @@ export function formatSetposCommand(
   yaw?: number,
   roll?: number
 ): string {
-  const cleanX = Number(x.toFixed(2))
-  const cleanY = Number(y.toFixed(2))
-  const cleanZ = Number(z.toFixed(2))
+  const cleanX = Number(x).toFixed(2)
+  const cleanY = Number(y).toFixed(2)
+  const cleanZ = Number(z).toFixed(2)
 
   if (pitch !== undefined && yaw !== undefined) {
-    const cleanP = Number(pitch.toFixed(2))
-    const cleanYw = Number(yaw.toFixed(2))
-    const cleanR = Number((roll || 0).toFixed(2))
-    return `setpos ${cleanX} ${cleanY} ${cleanZ}; setang ${cleanP} ${cleanYw} ${cleanR}`
+    const cleanP = Number(pitch).toFixed(2)
+    const cleanYw = Number(yaw).toFixed(2)
+    const cleanR = Number(roll || 0).toFixed(2)
+    return `setpos_exact ${cleanX} ${cleanY} ${cleanZ}; setang ${cleanP} ${cleanYw} ${cleanR}`
   }
 
-  return `setpos ${cleanX} ${cleanY} ${cleanZ}`
+  return `setpos_exact ${cleanX} ${cleanY} ${cleanZ}`
 }
 
 export function parseCS2Pos(input: string): ParsedCS2Pos | null {

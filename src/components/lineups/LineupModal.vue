@@ -549,12 +549,19 @@ function jumpToVideoTab() {
           </button>
         </div>
 
-        <!-- 3 Simultaneous Visual Panels -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- 4 Simultaneous Visual Panels (Standing, Aim, Keys to Press, Landing) -->
+        <div
+          :class="[
+            'grid grid-cols-1 gap-4',
+            lineup.keysScreenshot || (lineup.keysPressed && lineup.keysPressed.length)
+              ? 'md:grid-cols-2'
+              : 'md:grid-cols-3'
+          ]"
+        >
           <!-- 1. Standing Position -->
           <div class="flex flex-col rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-lg">
             <div class="px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
-              <span class="text-xs font-black text-sky-300 uppercase">1. Standing Position</span>
+              <span class="text-xs font-black text-sky-300 uppercase">1. Standing Spot</span>
               <span class="text-[10px] font-mono text-slate-400">{{ lineup.startLocation }}</span>
             </div>
             <div class="relative aspect-video w-full bg-slate-950 overflow-hidden">
@@ -570,7 +577,7 @@ function jumpToVideoTab() {
             <div class="px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
               <span class="text-xs font-black text-amber-300 uppercase flex items-center gap-1">
                 <Crosshair class="w-3.5 h-3.5" />
-                <span>2. Aim Alignment</span>
+                <span>2. Where to Lineup (Aim)</span>
               </span>
               <span class="text-[10px] font-mono text-emerald-300">
                 {{ aimNoteText }}
@@ -618,10 +625,45 @@ function jumpToVideoTab() {
             </div>
           </div>
 
-          <!-- 3. Landing Result -->
+          <!-- 3. Keys to Press (Visual Card Image or Structured Keycaps) -->
+          <div
+            v-if="lineup.keysScreenshot || (lineup.keysPressed && lineup.keysPressed.length)"
+            class="flex flex-col rounded-xl overflow-hidden bg-slate-950 border border-purple-500/35 shadow-lg"
+          >
+            <div class="px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
+              <span class="text-xs font-black text-purple-300 uppercase">3. Keys to Press</span>
+              <span class="text-[10px] font-mono text-amber-300 uppercase">
+                {{ lineup.throwType.replace(/_/g, ' + ') }} • {{ lineup.clickType || 'left' }}
+              </span>
+            </div>
+            <div class="relative aspect-video w-full bg-slate-950 overflow-hidden flex items-center justify-center">
+              <img
+                v-if="lineup.keysScreenshot"
+                :src="lineup.keysScreenshot"
+                alt="Keys to press"
+                class="w-full h-full object-cover"
+              />
+              <div v-else class="flex flex-wrap items-center justify-center gap-2 p-4">
+                <kbd
+                  v-for="k in lineup.keysPressed"
+                  :key="k"
+                  class="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 font-mono font-black text-sm shadow"
+                >
+                  {{ k }}
+                </kbd>
+                <kbd class="px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-mono font-black text-sm shadow uppercase">
+                  {{ lineup.clickType === 'both' ? 'M1 + M2' : lineup.clickType === 'right' ? 'M2' : 'M1' }}
+                </kbd>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Final Landing Result -->
           <div class="flex flex-col rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-lg">
             <div class="px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
-              <span class="text-xs font-black text-emerald-300 uppercase">3. Landing Result</span>
+              <span class="text-xs font-black text-emerald-300 uppercase">
+                {{ lineup.keysScreenshot || (lineup.keysPressed && lineup.keysPressed.length) ? '4. Final Landing Spot' : '3. Landing Result' }}
+              </span>
               <span class="text-[10px] font-mono text-slate-400">{{ lineup.endLocation }}</span>
             </div>
             <div class="relative aspect-video w-full bg-slate-950 overflow-hidden">
@@ -630,6 +672,28 @@ function jumpToVideoTab() {
                 {{ synthesizedSteps[2]?.description || `Lands at ${lineup.endLocation}` }}
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Optional Recorded Throw Video Clip (Visible inline when attached) -->
+        <div
+          v-if="lineup.videoUrl"
+          class="rounded-xl overflow-hidden bg-slate-950 border border-white/[0.08] shadow-lg"
+        >
+          <div class="px-3.5 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
+            <span class="text-xs font-bold text-white flex items-center gap-1.5">
+              <Film class="w-3.5 h-3.5 text-rose-400" />
+              <span>Recorded Lineup Throw Clip</span>
+            </span>
+            <span class="text-[10px] text-slate-400 font-mono">Built-In Recording</span>
+          </div>
+          <div class="bg-black flex items-center justify-center">
+            <video
+              :src="lineup.videoUrl"
+              controls
+              playsinline
+              class="w-full max-h-[360px] object-contain"
+            ></video>
           </div>
         </div>
 

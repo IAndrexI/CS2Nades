@@ -14,8 +14,10 @@ import type {
 import {
   estimateLandingWorldCoords,
   formatSetPosCommand,
+  getDefaultZForMap,
   normalizeMapId,
   parseGetPosCommand,
+  radarToWorldCoords,
   resolveRadarFloor,
   worldToRadarCoords
 } from '../core/radar/coordinateEngine'
@@ -203,24 +205,74 @@ export const useCs2ServerStore = defineStore('cs2Server', () => {
 
   let socket: Socket | null = null
 
+  function getSocketServerUrl(): string {
+    if (typeof window !== 'undefined') {
+      const port = window.location.port
+      if (port === '5173' || port === '3000') {
+        return `${window.location.protocol}//${window.location.hostname}:5000`
+      }
+      return window.location.origin
+    }
+    return 'http://localhost:5000'
+  }
+
   function initSocket() {
     if (socket || typeof window === 'undefined') return
-    socket = io(window.location.origin, {
-      reconnectionAttempts: 5,
-      timeout: 4000
+    socket = io(getSocketServerUrl(), {
+      transports: ['websocket', 'polling'],
+      reconnectionAttempts: 10,
+      timeout: 5000
     })
 
     socket.on('cs2:live-pos', (payload: any) => {
       if (!payload) return
-      const mapId = normalizeMapId(payload.mapName || serverMap.value || 'mirage')
-      const worldPos: CS2WorldCoords = {
-        x: Number(payload.x ?? 0),
-        y: Number(payload.y ?? 0),
-        z: Number(payload.z ?? 0),
-        pitch: Number(payload.pitch ?? 0),
-        yaw: Number(payload.yaw ?? 0)
+      const mapId = normalizeMapId(payload.mapId || payload.mapName || serverMap.value || 'mirage')
+
+      // Always prefer explicit worldPos over x/y (avoiding radar % treated as world Hammer units)
+      let worldPos: CS2WorldCoords | null = null
+      if (payload.worldPos && typeof payload.worldPos.x === 'number') {
+        worldPos = {
+          x: Number(payload.worldPos.x),
+          y: Number(payload.worldPos.y),
+          z: Number(payload.worldPos.z ?? getDefaultZForMap(mapId)),
+          pitch: Number(payload.worldPos.pitch ?? payload.pitch ?? 0),
+          yaw: Number(payload.worldPos.yaw ?? payload.yaw ?? 0)
+        }
+      } else if (typeof payload.worldX === 'number' && typeof payload.worldY === 'number') {
+        worldPos = {
+          x: Number(payload.worldX),
+          y: Number(payload.worldY),
+          z: Number(payload.worldZ ?? getDefaultZForMap(mapId)),
+          pitch: Number(payload.pitch ?? 0),
+          yaw: Number(payload.yaw ?? 0)
+        }
+      } else if (
+        typeof payload.x === 'number' &&
+        typeof payload.y === 'number' &&
+        (Math.abs(payload.x) > 100 || Math.abs(payload.y) > 100)
+      ) {
+        worldPos = {
+          x: Number(payload.x),
+          y: Number(payload.y),
+          z: Number(payload.z ?? getDefaultZForMap(mapId)),
+          pitch: Number(payload.pitch ?? 0),
+          yaw: Number(payload.yaw ?? 0)
+        }
       }
-      const radarCoords = payload.radarCoords || worldToRadarCoords(mapId, worldPos.x, worldPos.y)
+
+      const radarCoords: Point2D =
+        payload.radarCoords && typeof payload.radarCoords.x === 'number'
+          ? { x: Number(payload.radarCoords.x), y: Number(payload.radarCoords.y) }
+          : worldPos
+            ? worldToRadarCoords(mapId, worldPos.x, worldPos.y)
+            : { x: Number(payload.x ?? 50), y: Number(payload.y ?? 50) }
+
+      if (!worldPos) {
+        const w = radarToWorldCoords(mapId, radarCoords)
+        worldPos = { x: w.x, y: w.y, z: w.z, pitch: Number(payload.pitch ?? 0), yaw: Number(payload.yaw ?? 0) }
+      }
+
+      const radarFloor = payload.radarFloor || resolveRadarFloor(mapId, worldPos.z)
       const landingWorld = estimateLandingWorldCoords(worldPos, 'standing')
       const estimatedLandingCoords = worldToRadarCoords(mapId, landingWorld.x, landingWorld.y)
 
@@ -234,13 +286,13 @@ export const useCs2ServerStore = defineStore('cs2Server', () => {
       liveTelemetry.value = {
         ...liveTelemetry.value,
         mapId,
-        rawMapName: payload.mapName || `de_${mapId}`,
+        rawMapName: payload.rawMapName || payload.mapName || `de_${mapId}`,
         worldPos,
         radarCoords,
         estimatedLandingCoords,
-        radarFloor: resolveRadarFloor(mapId, worldPos.z),
+        radarFloor,
         positionAvailable: true,
-        source: payload.source || 'RCON',
+        source: payload.source || 'GSI',
         updatedAt: new Date().toISOString()
       }
     })
@@ -248,8 +300,11 @@ export const useCs2ServerStore = defineStore('cs2Server', () => {
     socket.on('cs2:gsi-update', (payload: any) => {
       if (!payload) return
       gsiConnected.value = true
-      const mapId = normalizeMapId(payload.mapName || 'mirage')
-      serverMap.value = payload.mapName || `de_${mapId}`
+
+      // Support BOTH normalized telemetry from server.js AND raw Valve GSI payloads
+      const rawMapName = payload.rawMapName || payload.mapName || payload.map?.name || 'de_mirage'
+      const mapId = normalizeMapId(payload.mapId || rawMapName)
+      serverMap.value = rawMapName
 
       if (autoFollowMap.value && mapId && mapId !== mapStore.currentMapId) {
         mapStore.setMap(mapId)
@@ -258,41 +313,68 @@ export const useCs2ServerStore = defineStore('cs2Server', () => {
       let worldPos: CS2WorldCoords | null = null
       let radarCoords: Point2D | null = null
       let estimatedLandingCoords: Point2D | null = null
-      let radarFloor: RadarFloorId = 'upper'
+      let radarFloor: RadarFloorId = payload.radarFloor || 'upper'
 
       if (payload.worldPos && typeof payload.worldPos.x === 'number') {
         worldPos = {
-          x: payload.worldPos.x,
-          y: payload.worldPos.y,
-          z: payload.worldPos.z ?? 0,
-          pitch: payload.worldPos.pitch ?? 0,
-          yaw: payload.worldPos.yaw ?? 0
+          x: Number(payload.worldPos.x),
+          y: Number(payload.worldPos.y),
+          z: Number(payload.worldPos.z ?? getDefaultZForMap(mapId)),
+          pitch: Number(payload.worldPos.pitch ?? 0),
+          yaw: Number(payload.worldPos.yaw ?? 0)
         }
-        const computedRadar =
-          payload.radarCoords || worldToRadarCoords(mapId, worldPos.x, worldPos.y)
-        radarCoords = computedRadar
+      } else if (typeof payload.player?.position === 'string') {
+        const parts = payload.player.position.split(',').map((s: string) => parseFloat(s.trim()))
+        if (parts.length >= 3 && parts.every((n: number) => !Number.isNaN(n))) {
+          let yaw = 0
+          let pitch = 0
+          if (typeof payload.player?.forward === 'string') {
+            const fwd = payload.player.forward.split(',').map((s: string) => parseFloat(s.trim()))
+            if (fwd.length >= 2 && !Number.isNaN(fwd[0]) && !Number.isNaN(fwd[1])) {
+              yaw = Number(((Math.atan2(fwd[1], fwd[0]) * 180) / Math.PI).toFixed(2))
+            }
+            if (fwd.length >= 3 && !Number.isNaN(fwd[2])) {
+              pitch = Number(((-Math.asin(Math.max(-1, Math.min(1, fwd[2]))) * 180) / Math.PI).toFixed(2))
+            }
+          }
+          worldPos = { x: parts[0], y: parts[1], z: parts[2], pitch, yaw }
+        }
+      }
+
+      if (worldPos) {
+        radarCoords =
+          payload.radarCoords ||
+          payload.radarPos ||
+          worldToRadarCoords(mapId, worldPos.x, worldPos.y)
         const landingW = estimateLandingWorldCoords(worldPos, 'standing')
         estimatedLandingCoords = worldToRadarCoords(mapId, landingW.x, landingW.y)
-        radarFloor = resolveRadarFloor(mapId, worldPos.z)
+        radarFloor = payload.radarFloor || resolveRadarFloor(mapId, worldPos.z)
+
+        if (autoFollowMap.value && (mapId === 'nuke' || mapId === 'vertigo')) {
+          lineupStore.activeFloorId = radarFloor
+        }
 
         lastPosition.value = {
           ...worldPos,
-          radarCoords: computedRadar,
+          radarCoords: radarCoords!,
           estimatedLandingCoords,
           consoleString: formatSetPosCommand(worldPos)
         }
       }
 
+      const rawTeam = String(payload.team || payload.player?.team || 'T').toUpperCase()
+      const team: 'T' | 'CT' | 'SPEC' = rawTeam === 'CT' ? 'CT' : rawTeam === 'T' ? 'T' : 'SPEC'
+
       liveTelemetry.value = {
-        playerName: payload.playerName || 'CS2 Player',
+        playerName: payload.playerName || payload.player?.name || 'CS2 Player',
         mapId,
-        rawMapName: payload.mapName || `de_${mapId}`,
-        team: payload.team || 'T',
-        health: payload.health ?? 100,
-        armor: payload.armor ?? 100,
-        roundPhase: payload.roundPhase || 'live',
+        rawMapName,
+        team,
+        health: payload.health ?? payload.player?.state?.health ?? 100,
+        armor: payload.armor ?? payload.player?.state?.armor ?? 100,
+        roundPhase: payload.roundPhase || payload.round?.phase || 'live',
         activeWeapon: payload.activeWeapon || '',
-        activeGrenadeType: payload.activeGrenadeType || null,
+        activeGrenadeType: payload.activeGrenadeType || payload.heldGrenade || null,
         worldPos,
         radarCoords,
         estimatedLandingCoords,
@@ -355,18 +437,8 @@ export const useCs2ServerStore = defineStore('cs2Server', () => {
 
   function simulateRadarPosition(mapId: string, radarPoint: Point2D, yaw = -125, pitch = -32) {
     const cleanMapId = normalizeMapId(mapId)
-    const cal = {
-      mirage: { pos_x: -3230, pos_y: 1713, scale: 5.0 },
-      dust2: { pos_x: -2476, pos_y: 3239, scale: 4.4 },
-      inferno: { pos_x: -2087, pos_y: 3870, scale: 4.9 },
-      nuke: { pos_x: -3453, pos_y: 2887, scale: 7.0 },
-      ancient: { pos_x: -2953, pos_y: 2164, scale: 5.0 },
-      anubis: { pos_x: -2796, pos_y: 3328, scale: 5.22 }
-    }[cleanMapId] || { pos_x: -3230, pos_y: 1713, scale: 5.0 }
-
-    const worldX = Math.round(cal.pos_x + (radarPoint.x / 100) * 1024 * cal.scale)
-    const worldY = Math.round(cal.pos_y - (radarPoint.y / 100) * 1024 * cal.scale)
-    const worldPos: CS2WorldCoords = { x: worldX, y: worldY, z: -120, pitch, yaw }
+    const world = radarToWorldCoords(cleanMapId, radarPoint, getDefaultZForMap(cleanMapId))
+    const worldPos: CS2WorldCoords = { x: world.x, y: world.y, z: world.z, pitch, yaw }
     return syncFromConsoleString(formatSetPosCommand(worldPos), cleanMapId)
   }
 
@@ -649,10 +721,18 @@ export const useCs2ServerStore = defineStore('cs2Server', () => {
     }
   }
 
-  function generateGsiConfigFileContent(serverUrl = 'http://127.0.0.1:5000'): string {
+  function getDefaultServerOrigin(): string {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return window.location.origin.replace(/\/+$/, '')
+    }
+    return 'http://127.0.0.1:5000'
+  }
+
+  function generateGsiConfigFileContent(serverUrl?: string): string {
+    const base = (serverUrl || getDefaultServerOrigin()).replace(/\/+$/, '')
     return `"CS2Nades Live Telemetry v2.0"
 {
-  "uri" "${serverUrl}/api/cs2/gsi"
+  "uri" "${base}/api/cs2/gsi"
   "timeout" "5.0"
   "buffer"  "0.05"
   "throttle" "0.1"

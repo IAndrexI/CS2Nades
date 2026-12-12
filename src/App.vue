@@ -6,12 +6,15 @@ import SpaceBackground from './components/common/SpaceBackground.vue'
 import AuthModal from './components/auth/AuthModal.vue'
 import GlobalConfirmModal from './components/common/GlobalConfirmModal.vue'
 import VoiceCommandHub from './components/common/VoiceCommandHub.vue'
+import AddLineupModal from './components/lineups/AddLineupModal.vue'
 import { useAuthStore } from './stores/authStore'
 import { useThemeStore } from './stores/themeStore'
 import { useCompanionStore } from './stores/companionStore'
 import { useVoiceStore } from './stores/voiceStore'
 import { useLineupStore } from './stores/lineupStore'
-import { Mic, Map as MapIcon, Layers, BookOpen, Grid, Monitor, Newspaper, WifiOff, Zap, X } from 'lucide-vue-next'
+import { useCs2ServerStore } from './stores/cs2ServerStore'
+import { useCaptureStudioStore } from './stores/captureStudioStore'
+import { Mic, Map as MapIcon, Layers, BookOpen, Grid, Monitor, Newspaper, WifiOff, Check, X } from 'lucide-vue-next'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +23,10 @@ const themeStore = useThemeStore()
 const companionStore = useCompanionStore()
 const voiceStore = useVoiceStore()
 const lineupStore = useLineupStore()
+const cs2ServerStore = useCs2ServerStore()
+const captureStudioStore = useCaptureStudioStore()
+void cs2ServerStore
+void captureStudioStore
 
 const realtimeToast = ref<{ title: string; timestamp: number } | null>(null)
 let realtimeToastTimer: ReturnType<typeof setTimeout> | null = null
@@ -117,13 +124,13 @@ watch(() => [authStore.isAuthenticated, isStandaloneView.value], ([isAuth, isSta
       <!-- REAL-TIME LINEUP AUTO-SYNC TOAST -->
       <div
         v-if="realtimeToast"
-        class="fixed top-20 right-4 z-[999998] max-w-[calc(100vw-2rem)] sm:max-w-sm flex items-center gap-2.5 px-3.5 py-2.5 bg-slate-900/95 backdrop-blur-xl border border-emerald-500/50 rounded-xl shadow-2xl text-xs text-white animate-fade-in"
+        class="fixed top-20 right-4 z-[999998] max-w-[calc(100vw-2rem)] sm:max-w-sm flex items-center gap-2.5 px-3.5 py-2.5 bg-slate-900/95 backdrop-blur-xl border border-emerald-500/40 rounded-xl shadow-2xl text-xs text-white animate-fade-in"
       >
         <span class="flex items-center justify-center w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex-shrink-0">
-          <Zap class="w-3.5 h-3.5" />
+          <Check class="w-3.5 h-3.5" />
         </span>
-        <span class="font-bold truncate">
-          ⚡ Lineup Auto-Synced: {{ realtimeToast.title }}
+        <span class="font-semibold truncate">
+          Synced: {{ realtimeToast.title }}
         </span>
         <button
           @click="dismissRealtimeToast"
@@ -284,6 +291,9 @@ watch(() => [authStore.isAuthenticated, isStandaloneView.value], ([isAuth, isSta
 
     <!-- GLOBAL AUTH MODAL -->
     <AuthModal />
+
+    <!-- GLOBAL CREATE LINEUP & LIVE CAPTURE STUDIO MODAL -->
+    <AddLineupModal v-if="!isStandaloneView" />
 
     <!-- GLOBAL CENTERED CONFIRMATION MODAL -->
     <GlobalConfirmModal />

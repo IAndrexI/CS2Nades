@@ -7,7 +7,6 @@ import QuickAddBar from '../components/lineups/QuickAddBar.vue'
 import InteractiveMinimap from '../components/map/InteractiveMinimap.vue'
 import LineupGrid from '../components/lineups/LineupGrid.vue'
 import LineupModal from '../components/lineups/LineupModal.vue'
-import AddLineupModal from '../components/lineups/AddLineupModal.vue'
 import CreateExecuteModal from '../components/lineups/CreateExecuteModal.vue'
 import MapSettingsModal from '../components/map/MapSettingsModal.vue'
 import CommunityPresetsModal from '../components/lineups/CommunityPresetsModal.vue'
@@ -42,7 +41,6 @@ const lineupStore = useLineupStore()
 
     <!-- MODALS -->
     <LineupModal />
-    <AddLineupModal />
     <CreateExecuteModal />
     <CommunityPresetsModal
       v-if="lineupStore.isPresetsModalOpen"
